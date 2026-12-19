@@ -8,6 +8,10 @@ import 'package:http/http.dart' as http;
 import '../models/chapter_media.dart';
 import '../models/media_item.dart';
 import 'api_client.dart';
+import 'legado_book_service.dart';
+import 'legado_comic_images.dart';
+import 'legado_http_client.dart';
+import 'legado_source_store.dart';
 import 'backend_transport.dart' show BackendRequest;
 import 'chapter_illustration_download.dart';
 import 'comic_download_store.dart';
@@ -92,6 +96,11 @@ class ComicDownloads extends ValueNotifier<List<ComicDownloadTask>> {
     Chapter chapter,
     BackendRequest request,
   ) {
+    // 书源的书没有后端条目：`comicImages` 拿 `legado:` 的 id 去问后端只会得到
+    // 「full chapter content missing」。图片必须跑书源的 ruleContent 取。
+    if (LegadoComicImages.handles(item)) {
+      return LegadoComicImages.load(item, chapter);
+    }
     final api = ApiClient.instance;
     return api.withCancellation(
       request,
@@ -333,12 +342,15 @@ class ComicDownloads extends ValueNotifier<List<ComicDownloadTask>> {
           continue;
         }
         final image = images[index];
-        final bytes = await downloadChapterIllustration(
-          client,
-          image.url,
-          headers: image.headers,
-        );
-        await verifyChapterIllustration(bytes);
+        final bytes = await _imageBytes(client, image);
+        try {
+          await verifyChapterIllustration(bytes);
+        } catch (error) {
+          // 加密书源（`ruleContent.imageDecode`）解密失败时，落盘的会是密文，
+          // 读出来只会得到一句没头没尾的 `Invalid image data`，这里带上原因。
+          if (image.decodeJs.trim().isEmpty) rethrow;
+          throw FormatException('图片解密失败：$error');
+        }
         if (!_current(task, generation)) return;
         await pages.put(index, bytes);
         task.snapshot = task.snapshot.copyWith(completedPages: index + 1);
@@ -364,6 +376,50 @@ class ComicDownloads extends ValueNotifier<List<ComicDownloadTask>> {
       if (identical(task.request, request)) task.request = null;
       _publish();
     }
+  }
+
+  /// 取一张图的**最终**字节：书源声明了 `imageDecode` 时要先解密再落盘。
+  ///
+  /// 缓存里存的是密文的话，后面每次读图都解不出图片（`Invalid image data`），
+  /// 等于缓存不能用；在线看图走 [LegadoImageProvider] 解密，下载队列必须
+  /// 走同一套规则。
+  Future<Uint8List> _imageBytes(http.Client client, ComicImage image) async {
+    final decodeJs = image.decodeJs.trim();
+    if (decodeJs.isEmpty) {
+      return downloadChapterIllustration(
+        client,
+        image.url,
+        headers: image.headers,
+      );
+    }
+    await LegadoSourceStore.instance.init();
+    final source = image.sourceUrl.isEmpty
+        ? null
+        : LegadoSourceStore.instance.findByUrl(image.sourceUrl);
+    if (source == null) {
+      return downloadChapterIllustration(
+        client,
+        image.url,
+        headers: image.headers,
+      );
+    }
+    // 复用本任务自己的 http client：跟着任务一起取消/关闭，也方便测试注入。
+    final legadoHttp = LegadoHttpClient(
+      client: client,
+      store: LegadoSourceStore.instance,
+    );
+    final spec = LegadoHttpClient.buildRequestSpec(
+      image.url,
+      baseUrl: source.bookSourceUrl,
+      sourceHeaders: image.headers,
+    );
+    final resp = await legadoHttp.send(spec, source: source);
+    return LegadoBookService.instance.decodeImageBytes(
+      source,
+      bytes: resp.bodyBytes,
+      src: image.url,
+      book: const {},
+    );
   }
 
   bool _current(_ComicTask task, int generation) =>

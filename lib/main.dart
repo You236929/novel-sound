@@ -36,7 +36,10 @@ import 'pages/library_page.dart';
 import 'pages/mine_page.dart';
 import 'pages/plugin_source_pages.dart';
 import 'pages/theme_page.dart';
+import 'package:image/image.dart' as img;
+
 import 'services/app_log.dart';
+import 'services/legado_image_decode.dart';
 import 'services/chinese_render_binding.dart';
 import 'services/logging/application_exit_info.dart';
 import 'services/frame_stats.dart';
@@ -114,6 +117,9 @@ Future<void> main() async {
   // 噪声里。因此整条启动流程收进同一个受保护的 Zone。
   await runZonedGuarded(() async {
     AppWidgetsFlutterBinding.ensureInitialized();
+    // `package:image` 自己解图时（封面压缩、拼图解密、导入封面）默认允许
+    // 2^28 像素（约 1GB），一张压缩炸弹就够把进程带走。全局限到 32M。
+    img.Decoder.defaultMaxPixels = LegadoImageDecode.maxPixels;
     // Explicitly clear Android's previous auto-enter parameters before playback.
     unawaited(PipService.instance.update(auto: false, width: 16, height: 9));
     unawaited(

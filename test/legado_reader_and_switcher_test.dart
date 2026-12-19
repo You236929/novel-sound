@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -53,8 +54,41 @@ void main() {
       final media = LegadoReaderBridge.toShelfMediaItem(searchOnlyLegado, book);
       expect(LegadoReaderBridge.isLegadoItem(media), isTrue);
       expect(media.source, searchOnlyLegado.sourceKey);
+      expect(media.kind, 'book');
     },
   );
+
+  test('书架条目的 kind 按图书类型给：漫画必须是 manga，下载才不会报错', () {
+    final source = LegadoBookSource.parseJsonText(
+      jsonEncode([
+        {
+          'bookSourceUrl': 'https://kind.test',
+          'bookSourceName': 'kind 测试源',
+          'bookSourceType': 0,
+        },
+      ]),
+    ).first;
+    LegadoBookItem book(int type) => LegadoBookItem(
+      sourceUrl: source.bookSourceUrl,
+      sourceName: source.bookSourceName,
+      bookUrl: 'https://kind.test/b$type',
+      name: '书$type',
+      type: type,
+    );
+    expect(LegadoReaderBridge.toShelfMediaItem(source, book(8)).kind, 'book');
+    expect(
+      LegadoReaderBridge.toShelfMediaItem(source, book(64)).kind,
+      'manga',
+    );
+    expect(
+      LegadoReaderBridge.toShelfMediaItem(source, book(32)).kind,
+      'audio',
+    );
+    expect(
+      LegadoReaderBridge.toShelfMediaItem(source, book(4)).kind,
+      'video',
+    );
+  });
 
   testWidgets(
     'BookSourceSwitcherChip switches between default, Legado, and WASM sources side-by-side',

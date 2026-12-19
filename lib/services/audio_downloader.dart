@@ -9,6 +9,7 @@ import 'api_client.dart';
 import 'audio_download_store.dart';
 import 'audio_download_transfer.dart';
 import 'download_resume_store.dart';
+import 'legado_media_registry.dart';
 
 enum AudioDownloadStatus { waiting, downloading, paused, completed, failed }
 
@@ -902,7 +903,17 @@ class AudioDownloader extends ValueNotifier<List<AudioDownloadTask>> {
     String bookId,
     String itemId,
     String toneId,
-  ) => ApiClient.instance.audioSource(itemId, bookId: bookId, toneId: toneId);
+  ) async {
+    // 书源听书章节：地址由书源正文规则解析（可能还要走本地代理转发
+    // Referer），和侧边听书页共用同一份实现。
+    final legado = await LegadoMediaRegistry.instance.audioSource(itemId);
+    if (legado != null) return legado;
+    return ApiClient.instance.audioSource(
+      itemId,
+      bookId: bookId,
+      toneId: toneId,
+    );
+  }
 }
 
 class _MutableTask {

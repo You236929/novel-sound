@@ -438,6 +438,16 @@ Future<void> showBookSourceSwitcherSheet(
                               subtitle: Text(
                                 [
                                   'Legado',
+                                  // bookSourceType：0 文本 / 1 音频 / 2 图片 / 3 下载 / 4 视频
+                                  if (switch (src.bookSourceType) {
+                                        1 => '听书源',
+                                        2 => '漫画源',
+                                        3 => '下载源',
+                                        4 => '视频源',
+                                        _ => '',
+                                      }
+                                      case final label when label.isNotEmpty)
+                                    label,
                                   if (src.supportsSearch) '搜索',
                                   if (src.supportsExplore) '发现',
                                   if (src.bookSourceGroup.isNotEmpty)

@@ -16,6 +16,7 @@ import '../services/api_client.dart';
 import '../services/backend_transport.dart';
 import '../services/comic_page_layout.dart';
 import '../services/fair_memory.dart';
+import '../services/legado_comic_images.dart';
 import '../services/library_store.dart';
 import '../services/chapter_cache_store.dart';
 import '../services/comic_downloads.dart';

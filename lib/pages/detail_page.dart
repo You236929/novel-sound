@@ -121,6 +121,11 @@ class DetailPage extends StatefulWidget {
   detailLoader;
   final Future<List<List<Chapter>>> Function(String bookId, {String tab})?
   directoryLoader;
+
+  /// 目录的「渐进」增量：书源目录动辄上千章，一次解析完再上屏就是几百毫秒
+  /// 的白屏。调用方可以先给第一批，之后每解析完一页再推一批，页面收到更完整
+  /// 的一批时直接替换目录，不影响已经读到的位置。
+  final Stream<List<List<Chapter>>>? directoryUpdates;
   final DetailExtrasLoader? extrasLoader;
 
   /// Series detail (cast list) for short dramas and manju. Only consulted for
@@ -139,17 +144,24 @@ class DetailPage extends StatefulWidget {
   /// 连通性探测。缺省走真实实现；注入后测试可完全离线。
   final Future<ConnectivityView> Function()? connectivity;
 
+  /// 「开始阅读 / 继续阅读」与目录点章的统一出口（按 [Chapter] 在目录里的
+  /// 下标回调）。书源书籍没有后端条目，音频/视频/漫画要进各自的阅读器，
+  /// 这里给调用方一次接管的机会；为 null 时仍走番茄自己的打开流程。
+  final Future<void> Function(int index)? openChapter;
+
   const DetailPage({
     super.key,
     required this.item,
     this.detailLoader,
     this.directoryLoader,
+    this.directoryUpdates,
     this.extrasLoader,
     this.seriesLoader,
     this.readerStore,
     this.chapterCache,
     this.chapterLoader,
     this.connectivity,
+    this.openChapter,
     this.autoOpenReader = false,
   });
 
@@ -169,6 +181,7 @@ class _DetailPageState extends State<DetailPage> {
   BookCommentPage _comments = const BookCommentPage();
   bool _commentsLoadingMore = false;
   List<Chapter> _allChapters = [];
+  StreamSubscription<List<List<Chapter>>>? _directoryUpdatesSub;
   final _scroll = ScrollController();
   bool _loading = true;
   String? _detailError;
@@ -262,7 +275,14 @@ class _DetailPageState extends State<DetailPage> {
 
   /// Source label on the identity block: the fqapp catalogue is 番茄's, and
   /// short dramas/manju/comics are not "小说".
-  String get _sourceLabel => '番茄${kindLabels[widget.item.kind] ?? '小说'}';
+  /// 番茄书显示「番茄小说 / 番茄漫画」；书源书的来源是书源自己的名字，
+  /// 否则元信息行会写成「玄幻 · 连载中 · 132万字 · 番茄小说」，等于把
+  /// 别家的书标成了番茄的书。
+  String get _sourceLabel {
+    final fromDetail = _bookDetail?.source.trim() ?? '';
+    if (fromDetail.isNotEmpty) return fromDetail;
+    return '番茄${kindLabels[widget.item.kind] ?? '小说'}';
+  }
 
   String get _readLabel => switch (widget.item.kind) {
     'video' || 'manju' => _resumeIndex == null ? '开始观看' : '继续观看',
@@ -354,6 +374,9 @@ class _DetailPageState extends State<DetailPage> {
       }
     }
     if (DramaFeaturePreferences.allowsKind(widget.item.kind)) _load();
+    _directoryUpdatesSub = widget.directoryUpdates?.listen(
+      _applyProgressiveDirectory,
+    );
     unawaited(_loadCatalogueOrder());
   }
 
@@ -385,6 +408,7 @@ class _DetailPageState extends State<DetailPage> {
 
   @override
   void dispose() {
+    unawaited(_directoryUpdatesSub?.cancel());
     DramaFeaturePreferences.instance.enabled.removeListener(_onDramaChanged);
     _anchors.detach();
     _scroll.dispose();
@@ -595,6 +619,18 @@ class _DetailPageState extends State<DetailPage> {
     final generation = _loadGeneration;
     setState(() => _reviewsError = null);
     await _applyExtras(_capture(_loadExtras(_contentId)), generation);
+  }
+
+  /// 目录渐进补充：只在「新一批更完整」时替换，避免直播式的反复重建列表；
+  /// 首批可能早于详情返回，所以这里不碰 _loading（骨架屏仍由 _load 收尾）。
+  void _applyProgressiveDirectory(List<List<Chapter>> volumes) {
+    if (!mounted) return;
+    final all = volumes.expand((volume) => volume).toList(growable: false);
+    if (all.length <= _allChapters.length) return;
+    setState(() {
+      _allChapters = all;
+      _volumes = detailArchiveVolumes(all);
+    });
   }
 
   /// Retries the novel/comic catalogue without restarting unrelated detail and
@@ -2747,6 +2783,15 @@ class _DetailPageState extends State<DetailPage> {
 
   Future<void> _openLastPosition({bool replace = false}) async {
     if (_opening || _allChapters.isEmpty) return;
+    if (widget.openChapter case final open?) {
+      // 书源书籍：进度/章节顺序都由书源侧的阅读器自己管，这里只传下标。
+      final saved = await _readSavedRecord();
+      final restored = _savedIndex(saved);
+      final index = (restored ?? 0).clamp(0, _allChapters.length - 1);
+      if (!mounted) return;
+      await open(index);
+      return;
+    }
     final generation = ++_openGeneration;
     setState(() => _opening = true);
     try {
@@ -2788,6 +2833,13 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   Future<void> _openChapter(Chapter chapter, {bool replace = false}) async {
+    // 书源书籍不受「短剧/漫剧」开关影响：开关管的是官方片库，书源是用户
+    // 自己导入的源；而且它要进的是书源阅读器/播放页，不是番茄播放器。
+    if (widget.openChapter case final open?) {
+      final at = _allChapters.indexWhere((c) => c.itemId == chapter.itemId);
+      await open(at < 0 ? 0 : at);
+      return;
+    }
     if (!DramaFeaturePreferences.allowsKind(widget.item.kind)) return;
     // An explicit chapter selection supersedes any pending resume lookup.
     ++_openGeneration;
@@ -2920,7 +2972,11 @@ Future<void> openBookDetail(
   MediaItem item, {
   BookOpenEntry entry = BookOpenEntry.discover,
 }) async {
-  if (!DramaFeaturePreferences.allowsKind(item.kind)) return;
+  // 短剧/漫剧开关不该拦住用户自己的 Legado 书源书籍。
+  if (!LegadoReaderBridge.isLegadoItem(item) &&
+      !DramaFeaturePreferences.allowsKind(item.kind)) {
+    return;
+  }
   // 本地导入书没有远端详情页可加载；我的页记录、统计页、首页继续阅读和
   // 浏览历史都汇到这里，直接进入本地阅读器。移出书架后文件仍保留，因此
   // 这些入口不会变成点不进去的死记录（issue #778）。

@@ -24,7 +24,11 @@ extension _ReaderPageIdeas on _ReaderPageState {
   /// Loads the chapter's paragraph ideas. Decoration only: a failure leaves the
   /// reader fully usable with the段评 action hidden.
   Future<void> _loadIdeas(Chapter chapter, int generation) async {
-    if (!_paragraphCommentsEnabled || widget.localOnly) return;
+    if (!_paragraphCommentsEnabled) return;
+    // 书源书同样走 `localOnly: true`（不碰番茄的联网动作），但段评数据由
+    // 调用方从书源规则取（Legado 的 `ruleReview`）：这类调用方显式开
+    // `ideasInLocalOnly`，其余 localOnly 入口仍旧一条请求都不发。
+    if (widget.localOnly && !widget.ideasInLocalOnly) return;
     final loader = widget.ideasLoader;
     if (loader == null && !_usesCore) {
       return;
@@ -305,6 +309,18 @@ extension _ReaderPageIdeas on _ReaderPageState {
     required int? paraIndex,
     required String itemVersion,
   }) {
+    final injectedReplies = widget.replyResolver;
+    if (injectedReplies != null) {
+      final paragraph = paraIndex == null
+          ? null
+          : _ideas.forParagraph(paraIndex);
+      return (comment, cursor) => injectedReplies(
+        chapter.itemId,
+        paragraph,
+        comment,
+        cursor,
+      );
+    }
     if (widget.commentResolver != null ||
         widget.ideasLoader != null ||
         widget.chapterCache != null) {

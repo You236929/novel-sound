@@ -440,6 +440,39 @@ class ChapterContent {
   }
 }
 
+/// Gives every body paragraph a 1-based ordinal as its `paraIndex`.
+///
+/// Legado-style sources publish 段评 as "第几段", while their chapter bodies are
+/// plain text, so the reader sees `paraIndex == null` everywhere and can never
+/// match a bubble. Only applied when nothing carries an explicit upstream id;
+/// markup that already numbers its paragraphs keeps its own numbers.
+ChapterContent withParagraphOrdinals(ChapterContent content) {
+  final paragraphs = content.blocks.whereType<ChapterParagraph>();
+  if (paragraphs.isEmpty || paragraphs.any((p) => p.paraIndex != null)) {
+    return content;
+  }
+  var ordinal = 0;
+  return ChapterContent(
+    blocks: [
+      for (final block in content.blocks)
+        if (block is ChapterParagraph && !block.isImageCaption)
+          ChapterParagraph(
+            block.text,
+            paraIndex: ++ordinal,
+            startMs: block.startMs,
+            blkSpans: block.blkSpans,
+          )
+        else
+          block,
+    ],
+    legacyText: content.legacyText,
+    illustrationsChecked: content.illustrationsChecked,
+    paragraphIdsChecked: content.paragraphIdsChecked,
+    timelineChecked: content.timelineChecked,
+    blockTypesChecked: content.blockTypesChecked,
+  );
+}
+
 /// Parse upstream markup once. Cached text is decoded with fromCacheText so
 /// literal tags and entities inside a novel are never interpreted a second time.
 ChapterContent parseChapterContent(

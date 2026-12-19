@@ -1,0 +1,53 @@
+[
+ {
+  "bookSourceComment": "<js>function get_domain(){ return 'https://good.test'; }</js>",
+  "bookSourceGroup": "漫画",
+  "bookSourceName": "拼图漫画源（复刻）",
+  "bookSourceType": 2,
+  "bookSourceUrl": "https://pub.test/jm",
+  "concurrentRate": "20/1000",
+  "customButton": false,
+  "customOrder": 9,
+  "enabled": true,
+  "enabledCookieJar": false,
+  "enabledExplore": true,
+  "eventListener": false,
+  "exploreUrl": "[\n{\"title\":\"总排行榜\",\"url\":\"@js:\\neval(String(java.importScript('https://cdn.site30.test/https://raw.site29.test/HDYOU/other-code/main/legado/eval_comment_self_js_code.js')))\\n\\nbase_domain = get_domain();\\n base_domain + \\\"/albums?o=mv?page={{page}}\\\"\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}\n,\n{\"title\":\"月排行榜\",\"url\":\"@js:\\neval(String(java.importScript('https://cdn.site30.test/https://raw.site29.test/HDYOU/other-code/main/legado/eval_comment_self_js_code.js')))\\n\\nbase_domain = get_domain();\\n base_domain + \\\"/albums?t=m&o=mv?page={{page}}\\\"\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}\n,\n{\"title\":\"周排行榜\",\"url\":\"@js:\\neval(String(java.importScript('https://cdn.site30.test/https://raw.site29.test/HDYOU/other-code/main/legado/eval_comment_self_js_code.js')))\\n\\nbase_domain = get_domain();\\n base_domain + \\\"/albums?o=mv&t=w?page={{page}}\\\"\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}\n,\n\n{\"title\":\"日排行榜\",\"url\":\"@js:\\neval(String(java.importScript('https://cdn.site30.test/https://raw.site29.test/HDYOU/other-code/main/legado/eval_comment_self_js_code.js')))\\n\\nbase_domain = get_domain();\\n base_domain + \\\"/albums?o=mv&t=t?page={{page}}\\\"\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}\n,\n\n{\"title\":\"最新A漫\",\"url\":\"@js:\\neval(String(java.importScript('https://cdn.site30.test/https://raw.site29.test/HDYOU/other-code/main/legado/eval_comment_self_js_code.js')))\\n\\nbase_domain = get_domain();\\n base_domain + \\\"/albums?o=mr?page={{page}}\\\"\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}\n,\n\n{\"title\":\"同人\",\"url\":\"@js:\\neval(String(java.importScript('https://cdn.site30.test/https://raw.site29.test/HDYOU/other-code/main/legado/eval_comment_self_js_code.js')))\\n\\nbase_domain = get_domain();\\n base_domain + \\\"/albums/doujin?page={{page}}\\\"\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}\n,\n\n{\"title\":\"单行本\",\"url\":\"@js:\\neval(String(java.importScript('https://cdn.site30.test/https://raw.site29.test/HDYOU/other-code/main/legado/eval_comment_self_js_code.js')))\\n\\nbase_domain = get_domain();\\n base_domain + \\\"/albums/single?o=mr?page={{page}}\\\"\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}\n,\n\n{\"title\":\"短篇\",\"url\":\"@js:\\neval(String(java.importScript('https://cdn.site30.test/https://raw.site29.test/HDYOU/other-code/main/legado/eval_comment_self_js_code.js')))\\n\\nbase_domain = get_domain();\\n base_domain + \\\"/albums/short?page={{page}}\\\"\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}\n,\n{\"title\":\"其他\",\"url\":\"@js:\\neval(String(java.importScript('https://cdn.site30.test/https://raw.site29.test/HDYOU/other-code/main/legado/eval_comment_self_js_code.js')))\\n\\nbase_domain = get_domain();\\n base_domain + \\\"/albums/another?page={{page}}\\\"\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}\n,\n{\"title\":\"韩漫\",\"url\":\"@js:\\neval(String(java.importScript('https://cdn.site30.test/https://raw.site29.test/HDYOU/other-code/main/legado/eval_comment_self_js_code.js')))\\n\\nbase_domain = get_domain();\\n base_domain + \\\"/albums/hanman?page={{page}}\\\"\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}\n,\n{\"title\":\"美漫\",\"url\":\"@js:\\neval(String(java.importScript('https://cdn.site30.test/https://raw.site29.test/HDYOU/other-code/main/legado/eval_comment_self_js_code.js')))\\n\\nbase_domain = get_domain();\\n base_domain + \\\"/albums/meiman?page={{page}}\\\"\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}\n,\n\n{\"title\":\"cosplay\",\"url\":\"@js:\\neval(String(java.importScript('https://cdn.site30.test/https://raw.site29.test/HDYOU/other-code/main/legado/eval_comment_self_js_code.js')))\\n\\nbase_domain = get_domain();\\n base_domain + \\\"/albums/another/sub/cosplay?page={{page}}\\\"\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}\n\n]",
+  "header": "{\"User-Agent\": \"Mozilla/5.0\"}",
+  "homepageModules": "",
+  "lastUpdateTime": 1794879248989,
+  "respondTime": 17068,
+  "ruleBookInfo": {
+   "author": "class.tag-block.3@tag.a@text",
+   "coverUrl": "class.thumb-overlay.2@tag.img@src\n##_3x4|\\?.*\n<js>\nresult\n.replace(/http[s]?:\\/\\/(([a-zA-Z0-9]([a-zA-Z0-9\\-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,6})/ig,\"https://i2.site34.test/$1\")\n</js>",
+   "init": "class.col-md-12",
+   "intro": "class.p-t-5 p-b-5.2@text",
+   "kind": "class.tag-block.2@tag.a@text",
+   "name": "class.panel-heading.0@text",
+   "wordCount": "class.tag-block.2@tag.a@text\n<js>\nfunction get_type(){\n\t\n\tttt=java.getString(\"class.btn-toolbar.0@tag.a@text|| class.col btn btn-primary dropdown-toggle reading@text\");\n\t//java.log(\"ttt: \" + ttt)\n\tif(ttt && ttt==\"开始阅读\"){ return \"2\"  }\n\t\ntmp = result\n  //java.log(tmp)\nif (typeof result == 'string'){\n    tmp=tmp.split(/\\s+/)\n}\nrs=\"\"\nwd_map={\n        \"连载中\":\"1\",\n        \"連載中\":\"1\",\n        \"已完结\":\"2\",\n        \"已完結\":\"2\",\n        \"完结\":\"2\",\n        \"完結\":\"2\",\n        \"连载\":\"1\",\n        \"連載\":\"1\"\n    }\nfor(i=0;i<tmp.length;i++){\n\twd=tmp[i]\n\tif(wd_map[wd]){\n\t\trs=wd\n\t\tbreak\n\t\t}\n\t}\n  return \trs\n\t}\n\tget_type()\n</js>"
+  },
+  "ruleContent": {
+   "content": "class.lazy_img img-responsive-mw@data-original##_3x4|\\?.*\n<js>\n\nvar host = baseUrl.substring(0, baseUrl.indexOf(\"/\", 8) + 1)\n//java.log(\"host:\"+host)\nvar options = {headers: {\nReferer: host\n}}\nvar img_options=JSON.stringify(options)\nvar isAddOptions = true // false true \nfunction toImgContext(imgs){\n\tlist=[]\n\tfor(i=0;i<imgs.length;i++){\n\t\tsrc=imgs[i]\n        src=String(src).replace(/\\s+/,\"\")\n        .replace(/http[s]?:\\/\\//i,\"https://i2.site34.test/\")\n\t\t_src = !options || !isAddOptions ? src : src+\",\"+img_options\n        con = \"<img src=\\\"\"+ _src +\"\\\" />\"\n\t\tlist.push(con)\n\t}\n    return list.join(\"\\n\")\n}\n\ntmp = result\nif (typeof result == 'string'){\n    tmp=tmp.split(/\\s+/)\n}\n\n//tmp=tmp.slice(0,2);\nss=toImgContext(tmp)\n//java.log(ss)\n\nfunction test_decode(url){\nsrc=url\nbytes=java.get(src,{}).bodyAsBytes();\nresult=bytes;\ns=new Date().getTime()\njava.log(\"time: \"+s)\neval(String(source.ruleContent.imageDecode))\ne=new Date().getTime()\njava.log((e-s )+\" ms\")\n}\n\n//test_decode(\"https://cdn-msp.siteC1.test/media/photos/463539/00051.webp\")\nss\n</js>",
+   "imageDecode": "var javaImport = new JavaImporter();\njavaImport.importPackage(\n    Packages.android.graphics\n    , Packages.cn.hutool.core.io\n    , Packages.java.io\n);\nwith (javaImport) {\n    function decodeImg(bytes, num) {\n        //java.log(\"num:\" + num)\n        if(num <2) return bytes;\n        var image = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);\n        var height = image.getHeight();\n        var width = image.getWidth();\n        var y = Math.floor(height / num);\n        var remainder = height % num;\n\n        //java.log(\"width:\" + width + \" --> height:\" + height)\n        //java.log(\"sy:\" + y + \" --> remainder:\" + remainder)\n\n        var newImg = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);\n        let canvas = new Canvas(newImg);\n\n        for (let x = 0; x < num; x++) {\n            var copyH = Math.floor(height / num)\n            var py = copyH * (x)\n            var y = height - (copyH * (x + 1)) - remainder\n            if (x == 0) {\n                copyH += remainder\n            } else {\n                py += remainder\n            }\n            // 要裁剪的区域\n            var src = Rect(0, y, width, y + copyH)\n            // 裁剪后应放置到新图片对象的区域\n            var dst = Rect(0, py, width, py + copyH)\n\n            //java.log(\"src:\" + src + \" --> dst:\" + dst)\n            canvas.drawBitmap(image, src, dst, null)\n        }\n        var newbit = new ByteArrayOutputStream();\n        newImg.compress(Bitmap.CompressFormat.WEBP, 100, newbit);\n        return newbit.toByteArray();\n    }\n}\n\nfunction getRows(url) {\n\t  txt=String(decodeURIComponent(url))\n    m=txt.match(/photos\\/(\\d+)\\/(\\d+)/);\n    //java.log(txt)\n    let bookId = m[1]\n    let imgId = m[2]\n    bookId = parseInt(bookId)\n    //java.log(\"bookId:\"+bookId+\"imgId:\"+imgId)\n    if (txt.indexOf(\"gif\") != -1 || bookId < 220980) {\n        return 1\n    }\n\n    let md5 = java.md5Encode((\"\" + bookId + imgId));\n    let ascii = md5.substr(-1).charCodeAt(0);\n    let num = 10;\n    if (bookId > 421925) {\n        num = (ascii % 8 + 1) * 2;\n    } else if (bookId >= 268850) {\n        num = (ascii % 10 + 1) * 2;\n    } else {\n        num = 10;\n    }\n    return num\n}\n\nnum=getRows(src);\nresult=decodeImg(result, num)",
+   "imageStyle": "Full"
+  },
+  "ruleExplore": {},
+  "ruleSearch": {
+   "author": "class.title-truncate.1@tag.a@text",
+   "bookList": "class.p-b-15",
+   "bookUrl": "tag.a.0@href",
+   "checkKeyWord": "狂眼",
+   "coverUrl": "class.lazy_img@data-original||class.lazy_img@src\n##_3x4|\\?.*\n<js>\nresult\n.replace(/http[s]?:\\/\\/(([a-zA-Z0-9]([a-zA-Z0-9\\-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,6})/ig,\"https://i2.site34.test/$1\")\n</js>",
+   "kind": "class.tag@text",
+   "name": "class.video-title@text"
+  },
+  "ruleToc": {
+   "chapterList": "class.btn-toolbar.0@tag.a||class.col btn btn-primary dropdown-toggle reading||class.read-block@a.reading",
+   "chapterName": "text##最新.*|\\s\\d+-\\d+-\\d+.*",
+   "chapterUrl": "tag.a@href",
+   "updateTime": "class.hidden-xs@text"
+  },
+  "searchUrl": "@js:\neval(String(java.importScript('https://cdn.site30.test/https://raw.site29.test/HDYOU/other-code/main/legado/eval_comment_self_js_code.js')))\n\nbase_domain = get_domain();\n//java.log(base_domain)\nbase_domain + \"/search/photos?search_query={{key}}&page={{page}}&main_tag=0\"",
+  "weight": 0
+ }
+]

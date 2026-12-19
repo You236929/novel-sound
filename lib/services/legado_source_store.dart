@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/legado_book_source.dart';
+import 'legado_explore_cache.dart';
 
 /// Persistent store for Legado JSON book sources plus per-source isolated
 /// cookies, login headers, and custom variables.
@@ -15,17 +16,32 @@ class LegadoSourceStore extends ChangeNotifier {
 
   static final LegadoSourceStore instance = LegadoSourceStore._();
 
+  /// 后台 isolate 模式：那里没有平台通道，SharedPreferences 用不了。
+  /// 置位后所有同步写只留在内存里，由主 isolate 拿到结果后自己落盘。
+  static bool isolateMode = false;
+
+  /// 把主 isolate 里的书源变量灌进来（worker 每次求值前调用）。
+  void seedSourceValues(String sourceKey, Map<String, String> values) {
+    _sourceValuesCache[sourceKey] = <String, String>{...values};
+  }
+
   static const _sourcesPrefsKey = 'fq_legado_book_sources_v1';
   static const _activeSourcePrefsKey = 'fq_legado_active_source_url_v1';
   static const _cookiesPrefsPrefix = 'fq_legado_cookies_v1_';
   static const _loginHeaderPrefsPrefix = 'fq_legado_login_header_v1_';
   static const _variablePrefsPrefix = 'fq_legado_variable_v1_';
+  static const _loginInfoPrefsPrefix = 'fq_legado_login_info_v1_';
+  static const _sourceValuesPrefsPrefix = 'fq_legado_source_values_v1_';
+  static const _deviceIdPrefsKey = 'fq_legado_device_id_v1';
 
   final List<LegadoBookSource> _sources = [];
   final Map<String, LegadoSourceCheckResult> _checkResults = {};
   final Map<String, Map<String, String>> _cookieCache = {};
   final Map<String, String> _loginHeaderCache = {};
   final Map<String, String> _variableCache = {};
+  final Map<String, String> _loginInfoCache = {};
+
+  String _deviceId = '';
 
   String? _activeSourceUrl;
   bool _initialized = false;
@@ -89,6 +105,12 @@ class LegadoSourceStore extends ChangeNotifier {
     final prefs = await _getPrefs();
     final raw = prefs.getString(_sourcesPrefsKey);
     _activeSourceUrl = prefs.getString(_activeSourcePrefsKey);
+    _deviceId = prefs.getString(_deviceIdPrefsKey) ?? '';
+    if (_deviceId.isEmpty) {
+      _deviceId =
+          'legado-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
+      await prefs.setString(_deviceIdPrefsKey, _deviceId);
+    }
     if (raw != null && raw.isNotEmpty) {
       try {
         final parsed = LegadoBookSource.parseJsonText(raw);
@@ -102,6 +124,9 @@ class LegadoSourceStore extends ChangeNotifier {
     _initialized = true;
     notifyListeners();
   }
+
+  /// Stable pseudo device id used by `java.androidId()` and login info storage.
+  String get deviceId => _deviceId.isEmpty ? 'legado-device' : _deviceId;
 
   Future<void> _saveSources() async {
     final prefs = await _getPrefs();
@@ -171,6 +196,8 @@ class LegadoSourceStore extends ChangeNotifier {
     }
     if (existing != null) {
       await clearSourceSession(existing.sourceKey);
+      // 书源删了，缓存好的发现页也该跟着走，不然重装同名源会先闪一批旧数据。
+      await LegadoExploreCache.instance.invalidate(existing);
     }
     await _saveSources();
     notifyListeners();
@@ -187,6 +214,7 @@ class LegadoSourceStore extends ChangeNotifier {
     for (final s in targets) {
       _checkResults.remove(s.bookSourceUrl);
       await clearSourceSession(s.sourceKey);
+      await LegadoExploreCache.instance.invalidate(s);
     }
     if (_activeSourceUrl != null && set.contains(_activeSourceUrl)) {
       _activeSourceUrl = null;
@@ -312,25 +340,7 @@ class LegadoSourceStore extends ChangeNotifier {
     String cookieHeader,
   ) async {
     final cookies = await _loadCookies(sourceKey);
-    for (final part in cookieHeader.split(';')) {
-      final eq = part.indexOf('=');
-      if (eq <= 0) continue;
-      final k = part.substring(0, eq).trim();
-      final v = part.substring(eq + 1).trim();
-      final lower = k.toLowerCase();
-      if (lower == 'path' ||
-          lower == 'domain' ||
-          lower == 'expires' ||
-          lower == 'max-age' ||
-          lower == 'samesite' ||
-          lower == 'secure' ||
-          lower == 'httponly') {
-        continue;
-      }
-      if (k.isNotEmpty) {
-        cookies[k] = v;
-      }
-    }
+    _parseCookiePairs(cookieHeader, cookies);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       '$_cookiesPrefsPrefix$sourceKey',
@@ -340,6 +350,70 @@ class LegadoSourceStore extends ChangeNotifier {
 
   void setCookieSync(String sourceKey, String cookieHeader) {
     final cookies = _cookieCache.putIfAbsent(sourceKey, () => {});
+    _parseCookiePairs(cookieHeader, cookies);
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setString('$_cookiesPrefsPrefix$sourceKey', jsonEncode(cookies));
+    });
+  }
+
+  /// set-cookie 属性名，不是真的 cookie。
+  static const _cookieAttributes = {
+    'path',
+    'domain',
+    'expires',
+    'max-age',
+    'samesite',
+    'secure',
+    'httponly',
+    'version',
+    'comment',
+    'priority',
+  };
+
+  /// 解析 `set-cookie` 头写成 cookie 表。
+  ///
+  /// `package:http` 把多条 `Set-Cookie` 用 `, ` 连成一个字符串，而 `Expires`
+  /// 的值本身带逗号（`Expires=Fri, 17 Dec 2027 …`），所以不能简单按 `;` 或 `,`
+  /// 切分——按 `name=value` 正则扫描，再丢掉属性名。之前按 `;` 切分会把第二条
+  /// 之后的 cookie 名连上前面的 `, `（存成 `, _csrfToken`），Cookie 头因此非法，
+  /// 起点这类需要 `_csrfToken` 的源目录就整个拿不到。
+  static void _parseCookiePairs(
+    String cookieHeader,
+    Map<String, String> target,
+  ) {
+    if (cookieHeader.trim().isEmpty) return;
+    for (final match in RegExp(
+      r'([A-Za-z0-9_.\-]+)=([^;,\n]*)',
+    ).allMatches(cookieHeader)) {
+      final key = (match.group(1) ?? '').trim();
+      if (key.isEmpty) continue;
+      if (_cookieAttributes.contains(key.toLowerCase())) continue;
+      target[key] = (match.group(2) ?? '').trim();
+    }
+  }
+
+  Future<void> removeCookies(String sourceKey) async {
+    _cookieCache.remove(sourceKey);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('$_cookiesPrefsPrefix$sourceKey');
+  }
+
+  /// Replace the whole jar (Legado's `CookieStore.replaceCookie` /
+  /// `putLoginHeader` semantics) instead of merging single cookies.
+  Future<void> replaceCookies(String sourceKey, String cookieHeader) async {
+    final cookies = <String, String>{};
+    _parseCookiePairs(cookieHeader, cookies);
+    if (cookies.isEmpty) return;
+    _cookieCache[sourceKey] = cookies;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      '$_cookiesPrefsPrefix$sourceKey',
+      jsonEncode(cookies),
+    );
+  }
+
+  void replaceCookiesSync(String sourceKey, String cookieHeader) {
+    final cookies = <String, String>{};
     for (final part in cookieHeader.split(';')) {
       final eq = part.indexOf('=');
       if (eq <= 0) continue;
@@ -347,15 +421,86 @@ class LegadoSourceStore extends ChangeNotifier {
       final v = part.substring(eq + 1).trim();
       if (k.isNotEmpty) cookies[k] = v;
     }
+    if (cookies.isEmpty) return;
+    _cookieCache[sourceKey] = cookies;
     SharedPreferences.getInstance().then((prefs) {
       prefs.setString('$_cookiesPrefsPrefix$sourceKey', jsonEncode(cookies));
     });
   }
 
-  Future<void> removeCookies(String sourceKey) async {
+  void removeCookiesSync(String sourceKey) {
     _cookieCache.remove(sourceKey);
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.remove('$_cookiesPrefsPrefix$sourceKey');
+    });
+  }
+
+  // ── Login info (`source.getLoginInfo` / `putLoginInfo`) ───────────────────
+
+  Future<String> getLoginInfo(String sourceKey) async {
+    final cached = _loginInfoCache[sourceKey];
+    if (cached != null) return cached;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('$_cookiesPrefsPrefix$sourceKey');
+    final value = prefs.getString('$_loginInfoPrefsPrefix$sourceKey') ?? '';
+    _loginInfoCache[sourceKey] = value;
+    return value;
+  }
+
+  String getLoginInfoSync(String sourceKey) => _loginInfoCache[sourceKey] ?? '';
+
+  Map<String, String> getLoginInfoMapSync(String sourceKey) {
+    final raw = _loginInfoCache[sourceKey] ?? '';
+    if (raw.isEmpty) return <String, String>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return {
+          for (final e in decoded.entries) e.key.toString(): '${e.value}',
+        };
+      }
+    } catch (_) {}
+    return <String, String>{};
+  }
+
+  Future<Map<String, String>> getLoginInfoMap(String sourceKey) async {
+    await getLoginInfo(sourceKey);
+    return getLoginInfoMapSync(sourceKey);
+  }
+
+  bool putLoginInfoSync(String sourceKey, String json) {
+    try {
+      final decoded = jsonDecode(json);
+      if (decoded is! Map) return false;
+    } catch (_) {
+      return false;
+    }
+    _loginInfoCache[sourceKey] = json;
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setString('$_loginInfoPrefsPrefix$sourceKey', json);
+    });
+    return true;
+  }
+
+  Future<bool> putLoginInfo(String sourceKey, String json) async {
+    final ok = putLoginInfoSync(sourceKey, json);
+    if (ok) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('$_loginInfoPrefsPrefix$sourceKey', json);
+    }
+    return ok;
+  }
+
+  Future<void> removeLoginInfo(String sourceKey) async {
+    removeLoginInfoSync(sourceKey);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('$_loginInfoPrefsPrefix$sourceKey');
+  }
+
+  void removeLoginInfoSync(String sourceKey) {
+    _loginInfoCache.remove(sourceKey);
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.remove('$_loginInfoPrefsPrefix$sourceKey');
+    });
   }
 
   Future<String> getLoginHeader(String sourceKey) async {
@@ -375,9 +520,16 @@ class LegadoSourceStore extends ChangeNotifier {
       _loginHeaderCache[sourceKey] ?? '';
 
   Future<void> putLoginHeader(String sourceKey, String headerJson) async {
-    _loginHeaderCache[sourceKey] = headerJson;
-    final prefs = await _getPrefs();
+    putLoginHeaderSync(sourceKey, headerJson);
+    final prefs = await SharedPreferences.getInstance();
     await prefs.setString('$_loginHeaderPrefsPrefix$sourceKey', headerJson);
+  }
+
+  void putLoginHeaderSync(String sourceKey, String headerJson) {
+    _loginHeaderCache[sourceKey] = headerJson;
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setString('$_loginHeaderPrefsPrefix$sourceKey', headerJson);
+    });
   }
 
   Future<String> getSourceVariable(String sourceKey) async {
@@ -402,6 +554,65 @@ class LegadoSourceStore extends ChangeNotifier {
     await prefs.setString('$_variablePrefsPrefix$sourceKey', value);
   }
 
+  void setSourceVariableSync(String sourceKey, String value) {
+    _variableCache[sourceKey] = value;
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setString('$_variablePrefsPrefix$sourceKey', value);
+    });
+  }
+
+  /// `source.put` 存下来的键值（Legado 里是书源变量，登录态/发现页模式都用它）。
+  Map<String, String> getSourceValuesSync(String sourceKey) =>
+      _sourceValuesCache[sourceKey] ?? const <String, String>{};
+
+  Future<Map<String, String>> getSourceValues(String sourceKey) async {
+    final cached = _sourceValuesCache[sourceKey];
+    if (cached != null) return cached;
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('$_sourceValuesPrefsPrefix$sourceKey') ?? '';
+    final values = <String, String>{};
+    if (raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          decoded.forEach((k, v) => values[k.toString()] = v?.toString() ?? '');
+        }
+      } catch (_) {}
+    }
+    _sourceValuesCache[sourceKey] = values;
+    return values;
+  }
+
+  void putSourceValueSync(String sourceKey, String key, String value) {
+    final map = _sourceValuesCache.putIfAbsent(
+      sourceKey,
+      () => <String, String>{},
+    );
+    map[key] = value;
+    if (isolateMode) return;
+    final raw = jsonEncode(map);
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setString('$_sourceValuesPrefsPrefix$sourceKey', raw);
+    });
+  }
+
+  Future<void> putSourceValue(
+    String sourceKey,
+    String key,
+    String value,
+  ) async {
+    final map = _sourceValuesCache.putIfAbsent(
+      sourceKey,
+      () => <String, String>{},
+    );
+    map[key] = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      '$_sourceValuesPrefsPrefix$sourceKey',
+      jsonEncode(map),
+    );
+  }
+
   /// Hydrate per-source cookies, login headers, and variables into memory
   /// before executing JS rules synchronously. Optional state failures degrade
   /// cleanly per field so one unreadable key never aborts JS evaluation.
@@ -409,17 +620,17 @@ class LegadoSourceStore extends ChangeNotifier {
     String sourceKey, {
     bool loadCookies = true,
   }) async {
-    if (loadCookies) {
+    Future<void> bestEffort(Future<void> Function() step) async {
       try {
-        await _loadCookies(sourceKey);
+        await step();
       } catch (_) {}
     }
-    try {
-      await getLoginHeader(sourceKey);
-    } catch (_) {}
-    try {
-      await getSourceVariable(sourceKey);
-    } catch (_) {}
+
+    if (loadCookies) await bestEffort(() => _loadCookies(sourceKey));
+    await bestEffort(() => getLoginHeader(sourceKey));
+    await bestEffort(() => getSourceVariable(sourceKey));
+    await bestEffort(() => getSourceValues(sourceKey));
+    await bestEffort(() => getLoginInfo(sourceKey));
   }
 
   /// Clear all isolated cookies, login headers, and custom variables for a
@@ -428,11 +639,18 @@ class LegadoSourceStore extends ChangeNotifier {
     _cookieCache.remove(sourceKey);
     _loginHeaderCache.remove(sourceKey);
     _variableCache.remove(sourceKey);
+    _sourceValuesCache.remove(sourceKey);
+    _loginInfoCache.remove(sourceKey);
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('$_cookiesPrefsPrefix$sourceKey');
     await prefs.remove('$_loginHeaderPrefsPrefix$sourceKey');
     await prefs.remove('$_variablePrefsPrefix$sourceKey');
+    await prefs.remove('$_sourceValuesPrefsPrefix$sourceKey');
+    await prefs.remove('$_loginInfoPrefsPrefix$sourceKey');
   }
+
+  final Map<String, Map<String, String>> _sourceValuesCache =
+      <String, Map<String, String>>{};
 
   @visibleForTesting
   void resetForTest() {
@@ -441,6 +659,8 @@ class LegadoSourceStore extends ChangeNotifier {
     _cookieCache.clear();
     _loginHeaderCache.clear();
     _variableCache.clear();
+    _sourceValuesCache.clear();
+    _loginInfoCache.clear();
     _activeSourceUrl = null;
     _initialized = false;
     _initFuture = null;

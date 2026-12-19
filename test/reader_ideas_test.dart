@@ -732,6 +732,7 @@ void main() {
       Future<String> Function(Chapter)? chapterLoader,
       MemoryReaderStore? readerStore,
       bool localOnly = false,
+      bool ideasInLocalOnly = false,
       bool? canRefreshChapter,
       String bookId = 'book',
       TextReplacementEngine? replacementEngine,
@@ -747,6 +748,7 @@ void main() {
             chapters: chapters ?? _chapters,
             startIndex: 0,
             localOnly: localOnly,
+            ideasInLocalOnly: ideasInLocalOnly,
             canRefreshChapter: canRefreshChapter,
             replacementEngine: replacementEngine,
             readerStore: readerStore ?? MemoryReaderStore(),
@@ -1114,6 +1116,34 @@ void main() {
         expect(find.text('本章已刷新'), findsOneWidget);
       });
     }
+
+    testWidgets('localOnly + ideasInLocalOnly 照常加载调用方自带的段评', (
+      tester,
+    ) async {
+      var calls = 0;
+      await pumpReader(
+        tester,
+        localOnly: true,
+        ideasInLocalOnly: true,
+        ideasLoader: (_) async {
+          calls++;
+          return _ideas();
+        },
+      );
+      expect(calls, 1);
+
+      // 不开开关时仍旧一条都不发（书源以外的 localOnly 入口）。
+      var skipped = 0;
+      await pumpReader(
+        tester,
+        localOnly: true,
+        ideasLoader: (_) async {
+          skipped++;
+          return _ideas();
+        },
+      );
+      expect(skipped, 0);
+    });
 
     testWidgets('explicit offline capability hides refresh for built-in IDs', (
       tester,

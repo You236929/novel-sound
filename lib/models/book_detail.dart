@@ -66,7 +66,8 @@ class BookAuthor {
     }
     if (title.isEmpty) title = _string(raw['author_role']);
     return BookAuthor(
-      name: _string(raw['user_name']),
+      // 番茄的详情接口字段叫 `user_name`；书源适配那边只有 `name`。
+      name: _string(raw['user_name']).ifEmpty(_string(raw['name'])),
       id: _string(raw['user_id']),
       avatar: _string(raw['user_avatar']),
       title: title,
@@ -282,10 +283,18 @@ String _trim(double value) {
 }
 
 List<String> _splitTags(dynamic raw) {
+  // 番茄接口给字符串（`玄幻,热血`），书源适配那边给的是数组。数组不能走
+  // `_string()`——那会变成 `[玄幻, 热血]`，标签里带着方括号。
+  if (raw is List) {
+    return List.unmodifiable([
+      for (final entry in raw)
+        if ('$entry'.trim().isNotEmpty) '$entry'.trim(),
+    ]);
+  }
   final text = _string(raw);
   if (text.isEmpty) return const [];
   return List.unmodifiable([
-    for (final part in text.split(RegExp('[,，]')))
+    for (final part in text.split(RegExp('[,，、/]')))
       if (part.trim().isNotEmpty) part.trim(),
   ]);
 }

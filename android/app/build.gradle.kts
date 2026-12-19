@@ -183,6 +183,13 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-common:$media3Version")
     implementation("androidx.media3:media3-datasource:$media3Version")
+    // 流式清单格式是 Media3 的**可选模块**：主工程不引的时候，ExoPlayer 在
+    // setMediaItem 里同步找不到 HlsMediaSource$Factory，直接抛异常，被插件记为
+    // 「Player creation failed」。短剧一直是 mp4，所以这个问题直到书源播放
+    // m3u8（几乎全部视频/听书源都是 HLS）才暴露。
+    implementation("androidx.media3:media3-exoplayer-hls:$media3Version")
+    implementation("androidx.media3:media3-exoplayer-dash:$media3Version")
+    implementation("androidx.media3:media3-exoplayer-smoothstreaming:$media3Version")
 
     // MediaStyle + MediaSessionCompat for the listen-mode foreground notification.
     // Without a media session the notification is a plain one: on Android 12+ its

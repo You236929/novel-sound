@@ -245,7 +245,9 @@ class DetailArchiveIdentity extends StatelessWidget {
     final info = detail;
     if (info == null) return null;
     final latest = lastChapterTitle?.trim() ?? '';
-    if (info.creationStatus == 1 && latest.isNotEmpty) {
+    // 只有「已完结」才不显示更新行：书源没写连载状态时 creationStatus 是
+    // -1，但手里既然有最新章节，这一行不该整个消失。
+    if (info.creationStatus != 0 && latest.isNotEmpty) {
       return '更新至 $latest';
     }
     return null;

@@ -328,6 +328,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.59.0"
+  flutter_qjs_next:
+    dependency: "direct main"
+    description:
+      name: flutter_qjs_next
+      sha256: "46584cb272acdd7064a3435a339bcbae7f18d2d8ba7ee2945668f2cfe6e939ce"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.6.0"
   flutter_riverpod:
     dependency: "direct main"
     description:
