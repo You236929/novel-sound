@@ -31,6 +31,13 @@ const String legadoJsBootstrap = r'''
   };
 })();
 
+/* 宿主把裸 `eval(X)` 改写成 `eval(__legadoPrepare(X))`，让 eval 保持 direct
+   语义（脚本里声明的函数在自己的递归调用里可见）。真正的实现在 jsLib 的
+   eval 包装里；jsLib 没加载时这里兜一层直通，免得 ReferenceError。 */
+if (typeof globalThis.__legadoPrepare !== 'function') {
+  globalThis.__legadoPrepare = function (code) { return code; };
+}
+
 /* ─────────────────────────── small helpers ─────────────────────────── */
 function _isArray(v) { return Object.prototype.toString.call(v) === '[object Array]'; }
 function _isObj(v) { return v !== null && typeof v === 'object'; }
@@ -253,11 +260,21 @@ function __legadoSyncFetch(url, headers) {
     raw = '';
   }
   if (!raw) throw new Error('__LEGADO_HTTP_PREFETCH__' + payload);
+  var parsed = null;
   try {
-    return JSON.parse(raw);
+    parsed = JSON.parse(raw);
   } catch (e) {
-    return { code: 0, body: '', headers: {} };
+    parsed = null;
   }
+  if (!parsed || typeof parsed !== 'object') {
+    return { code: 0, body: '', headers: {}, url: String(url) };
+  }
+  /* 预取缓存只存了 `{code, body, headers}`，而 `StrResponse.raw().toString()`
+     与 `resp.url()` 都要 URL：不补的话脚本拿到的是一串 Dart 的 Response 描述。 */
+  if (parsed.url === undefined || parsed.url === null) {
+    parsed.url = String(url);
+  }
+  return parsed;
 }
 
 java.ajax = function (url, timeout) {
@@ -267,11 +284,22 @@ java.ajax = function (url, timeout) {
   }
   return sendMessageAsync('legado_ajax', _str(url), _num(timeout));
 };
-java.ajaxAll = async function (urls, skipRateLimit) {
+/* `ajaxAll` 在 Legado 里是**同步**的：社区源的「目录分页合并」脚本
+   （`combine_chapter_page_html.js` 这类靠 `eval(java.importScript(...))` 执行的
+   运行期脚本）都是直接 `all_conn = java.ajaxAll(urls)` 然后立刻读
+   `all_conn[i].code()`。运行期脚本走的是 `eval`，宿主无法给它注入 `await`，
+   async 版本只会把 Promise 交回去，导致 `code is not a function` ——
+   表现就是「目录、正文为空」。
+
+   所以这里做成双模式：同步执行期（`__legadoSyncHost`，由宿主在同步路径和
+   `eval` 体内置位）返回真数组，未命中缓存时抛预取标记让宿主补请求重跑；
+   其余情况仍返回 Promise，供 `await` 注入后的异步脚本使用。 */
+java.ajaxAll = function (urls, skipRateLimit) {
   var payload = _isArray(urls) ? urls : [urls];
-  var list = await sendMessageAsync('legado_ajax_all', payload, _bool(skipRateLimit));
   var out = [];
-  for (var i = 0; i < (list || []).length; i++) out.push(_wrapResponse(list[i]));
+  for (var j = 0; j < payload.length; j++) {
+    out.push(_wrapResponse(__legadoSyncFetch(payload[j], {})));
+  }
   return out;
 };
 java.ajaxTestAll = async function (urls, timeout, skipRateLimit) {

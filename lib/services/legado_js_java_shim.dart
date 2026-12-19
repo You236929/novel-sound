@@ -1187,6 +1187,17 @@ const String legadoJsJavaShim = r'''
   try {
     var __legadoRawEval = globalThis.eval;
     if (__legadoRawEval) {
+      /* `eval(X)` 被宿主改写成 `eval(__legadoPrepare(X))`：外壳还是 direct eval
+         （作用域与外层一致，脚本里定义的函数能在自己的递归调用里看见），
+         实参先过一遍宿主的语法清洗。 */
+      globalThis.__legadoPrepare = function (code) {
+        var prepared = code;
+        try {
+          prepared = sendMessage('legado_prepare_eval', String(code));
+        } catch (e) {}
+        if (prepared === undefined || prepared === null) return '';
+        return String(prepared);
+      };
       var __legadoEvalImpl = function (code) {
         var prepared = code;
         try {
@@ -1198,7 +1209,17 @@ const String legadoJsJavaShim = r'''
         // 掐连接、回空包），整条规则就跟着挂，表现成「明明能搜索，详情空白」。
         if (prepared === undefined || prepared === null) return undefined;
         if (!String(prepared).replace(/\s+/g, '').length) return undefined;
-        return __legadoRawEval(prepared);
+        // `eval` 的代码块是**同步**语义（Rhino），没法被注入 `await`：这类脚本
+        // 里的 `java.ajaxAll(...)` 必须当场拿到数组（目录分页合并脚本就直接读
+        // `all_conn[i].code()`）。这里在 eval 期间置同步标记，让 ajaxAll 走
+        // 「缓存命中即返回、未命中抛预取标记」的同步实现。
+        var prevSyncHost = globalThis.__legadoSyncHost;
+        globalThis.__legadoSyncHost = true;
+        try {
+          return __legadoRawEval(prepared);
+        } finally {
+          globalThis.__legadoSyncHost = prevSyncHost;
+        }
       };
       globalThis.eval = __legadoEvalImpl;
       // 解释器把 `eval` 当特殊调用（解析期内联），上面这个包装对它无效。

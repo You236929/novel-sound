@@ -709,6 +709,14 @@ class LegadoJsAsyncify {
   /// 改走一个普通的全局函数，包装才生效。
   static final RegExp _directEvalCall = RegExp(r'(?<![\w$.])eval\s*\(');
 
+  /// 保留 `eval(...)` 外壳，只把实参换成宿主同步预处理过的代码：
+  /// `eval(X)` → `eval(__legadoPrepare(X))`。
+  ///
+  /// 之前是改写成一个普通全局函数 `__legadoEval(X)`，代价是丢掉 **direct eval**
+  /// 语义：`eval` 进来的脚本在外层作用域里定义的函数（目录分页合并脚本的
+  /// `get_multiple_chapter_pages`）在它自己的递归调用里就不可见了，表现为
+  /// `TypeError: not a function`，整条目录链直接失败。保留 `eval(` 后解释器依旧
+  /// 内联它，作用域与外层一致（Rhino 行为），只是入参先过一遍宿主清洗。
   static String rewriteDirectEval(String code) {
     if (!code.contains('eval')) return code;
     final mask = _maskLiterals(code);
@@ -716,9 +724,16 @@ class LegadoJsAsyncify {
     var pos = 0;
     for (final m in _directEvalCall.allMatches(code)) {
       if (m.start >= mask.length || mask[m.start] != 'e') continue;
-      sb.write(code.substring(pos, m.start));
-      sb.write('__legadoEval(');
-      pos = m.end;
+      final open = m.end - 1;
+      final close = _matchParen(code, open);
+      if (close < 0) break;
+      final arg = code.substring(open + 1, close);
+      sb.write(code.substring(pos, open + 1));
+      sb.write('__legadoPrepare(');
+      sb.write(arg);
+      /* 第一个 `)` 关 `__legadoPrepare(`，第二个关 `eval(`。 */
+      sb.write('))');
+      pos = close + 1;
     }
     sb.write(code.substring(pos));
     return sb.toString();

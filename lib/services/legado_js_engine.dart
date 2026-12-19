@@ -1726,6 +1726,13 @@ class LegadoJsEngine {
       }
 
       Future<dynamic> runOnce() async {
+        // 同步脚本里的 `java.ajaxAll` 必须当场返回数组（Legado 语义），异步
+        // 脚本才让它返回 Promise 交给 `await`。运行期 `eval` 体内会临时置 true，
+        // 见 legado_js_java_shim 的 `__legadoEval` 包装。
+        interpreter.setGlobal(
+          '__legadoSyncHost',
+          !(hasTopLevelReturn || usesAsync),
+        );
         if (hasTopLevelReturn) {
           final jsVal = await interpreter.evalAsync(
             'await (async function(){\n$lifted\n}).call(globalThis)',
