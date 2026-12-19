@@ -196,7 +196,18 @@ class LegadoRuleEngine {
       tolerant: tolerant,
     );
     return elements
-        .map((e) => e is Map || e is List ? jsonEncode(e) : e.toString())
+        .map((e) {
+          if (e is Map || e is List) {
+            // 段落链里元素对象带方法（`_JSFunction`），jsonEncode 会抛；
+            // 退回 toString（元素对象的 toString 就是它自己的 HTML）。
+            try {
+              return jsonEncode(e);
+            } catch (_) {
+              return _contentToString(e);
+            }
+          }
+          return e?.toString() ?? '';
+        })
         .where((s) => s.isNotEmpty)
         .toList(growable: false);
   }
@@ -232,6 +243,14 @@ class LegadoRuleEngine {
       final seg = segments[i];
       if (seg.isJs) {
         ctx.result = current;
+        // 上一段是选择器（返回 HTML 片段数组）时，Legado 传下来的是 Jsoup
+        // Element，脚本按 `item.text()` / `item.attr('href')` 用。开着这个
+        // 开关，引擎把字符串数组包成元素对象；普通字符串数组不受影响。
+        final wrapElements = current is List &&
+            current.isNotEmpty &&
+            current.every((e) => e is String && e.trimLeft().startsWith('<')) &&
+            _wantsElementApi(seg.text);
+        ctx.wrapElementList = wrapElements;
         try {
           current = await _js.eval(await _expandBraces(seg.text, ctx), ctx);
         } catch (error) {
@@ -246,6 +265,8 @@ class LegadoRuleEngine {
           if (!tolerant) rethrow;
           ctx.logs.add('[rule] 列表规则 JS 出错，按空列表处理：$error');
           current = '';
+        } finally {
+          ctx.wrapElementList = false;
         }
       } else {
         final isLast = i == segments.length - 1;
@@ -1012,6 +1033,43 @@ class LegadoRuleEngine {
     return reverse ? result.reversed.toList(growable: false) : result;
   }
 
+  /// 把上一段的结果当「HTML/文本」喂给选择器与 JSONPath。
+  ///
+  /// 段落链 `选择器 → JS → 选择器` 时，JS 段返回的是元素对象数组（方法都在），
+  /// 直接 `jsonEncode` 会抛「Converting object to an encodable object failed:
+  /// Instance of '_JSFunction'」。这里退回按 `toString()` 拼接（元素对象的
+  /// `toString()` 就是它自己的 HTML）。
+  /// 脚本是否在用 Jsoup Element 的方法（`.text()` / `.attr()` / `.select()`）。
+  ///
+  /// 只有这种脚本才需要把上一段选出来的 HTML 片段包成元素对象。普通脚本
+  /// （把 `result` 当字符串数组或直接丢给正则）包装后行为会变——例如发布页
+  /// 源的 `@js:` 段用 `/^\s*$/.test(result)` 判断空页，元素对象的
+  /// `toString()` 是 `[object Object]`，判断立刻跑偏。
+  static bool _wantsElementApi(String code) {
+    final lower = code.toLowerCase();
+    // 在元素内部**再选一次**（`.select(...)`）的脚本，原有字符串语义已经
+    // 被别的源依赖（发布页源就是 `doc = result[i]; doc.select('a').text()`），
+    // 换成元素对象会改变结果，保守起见不包装。
+    if (lower.contains('.select(')) return false;
+    const marks = ['.text(', '.owntext(', '.attr(', '.html(',
+      '.outerhtml(', '.textnodes('];
+    for (final m in marks) {
+      if (lower.contains(m)) return true;
+    }
+    return false;
+  }
+
+  static String _contentToString(dynamic content) {
+    if (content is String) return content;
+    try {
+      return jsonEncode(content);
+    } catch (_) {}
+    if (content is List) {
+      return content.map((e) => e?.toString() ?? '').join('\n');
+    }
+    return content?.toString() ?? '';
+  }
+
   List<String> _evalElementsSingle(
     String rule,
     dynamic content,
@@ -1019,7 +1077,7 @@ class LegadoRuleEngine {
   ) {
     final r = rule.trim();
     if (r.isEmpty) return const [];
-    final rawStr = content is String ? content : jsonEncode(content);
+    final rawStr = _contentToString(content);
 
     // 1. JSONPath (`$.` / `@Json:`)
     if (r.startsWith(r'$.') || r.startsWith(r'$[') || r.startsWith('@Json:')) {
@@ -1723,8 +1781,12 @@ class LegadoRuleEngine {
             .map((n) => (n.text ?? '').trim())
             .where((s) => s.isNotEmpty)
             .join('\n');
+      // Legado 的 `@html` 是 `Element.outerHtml()`（带自身标签），不是
+      // innerHTML。速读谷这类源靠它把 `<a href="/1/2.html">第1章 …</a>`
+      // 整条拼进目录页，返回 innerHTML 就只剩章节名、href 全丢，后面
+      // 再 `a` 选一次直接 0 章节。
       case 'html':
-        return el.innerHtml.trim();
+        return el.outerHtml.trim();
       case 'all':
         return el.outerHtml.trim();
       default:

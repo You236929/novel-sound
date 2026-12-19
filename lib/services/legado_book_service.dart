@@ -1702,7 +1702,7 @@ class LegadoBookService {
         } else {
           title = await _rules.evalString(
             rule.chapterName,
-            content: el is String ? el : jsonEncode(el),
+            content: _elemText(el),
             ctx: ctx,
           );
         }
@@ -1715,7 +1715,7 @@ class LegadoBookService {
         } else {
           url = await _rules.evalString(
             rule.chapterUrl,
-            content: el is String ? el : jsonEncode(el),
+            content: _elemText(el),
             ctx: ctx,
             isUrl: true,
           );
@@ -1731,7 +1731,7 @@ class LegadoBookService {
           volumeFlag = _isTruthy(
             await _rules.evalString(
               rule.isVolume,
-              content: el is String ? el : jsonEncode(el),
+              content: _elemText(el),
               ctx: ctx,
             ),
           );
@@ -1938,7 +1938,7 @@ class LegadoBookService {
     // 否则脚本里的 `JSON.parse(result)` 拿到的是 `[object Object]`。
     final batched = await _rules.evalFieldsOnElements(
       [for (final i in active) rules[i]],
-      [for (final el in elements) el is String ? el : jsonEncode(el)],
+      [for (final el in elements) _elemText(el)],
       ctx,
     );
     if (batched != null) {
@@ -1968,6 +1968,20 @@ class LegadoBookService {
       }
     }
     return rows;
+  }
+
+  /// 元素 → 求值内容。
+  ///
+  /// 段落链里的元素对象带方法（`_JSFunction`），`jsonEncode` 会抛
+  /// 「Converting object to an encodable object failed」；元素对象的
+  /// `toString()` 就是它自己的 HTML，退回它。
+  static String _elemText(Object? el) {
+    if (el is String) return el;
+    try {
+      return jsonEncode(el);
+    } catch (_) {
+      return el?.toString() ?? '';
+    }
   }
 
   Map<dynamic, dynamic>? _elementJsonMap(Object? element) {

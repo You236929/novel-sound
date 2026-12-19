@@ -55,9 +55,31 @@ function _jsonOrString(s) {
   if (!t) return s;
   var head = t.charAt(0);
   if (head === '{' || head === '[') {
-    try { return _attachJsonToString(JSON.parse(t)); } catch (e) { return s; }
+    try {
+      var parsed = _attachJsonToString(JSON.parse(t));
+      return globalThis.__legadoWrapResult === true
+        ? _wrapHtmlElementList(parsed)
+        : parsed;
+    } catch (e) { return s; }
   }
   return s;
+}
+
+/* 规则链里「选择器段 → JS 段」传给 `result` 的是上一段选出来的 HTML 片段
+   数组（速读谷这类源：第一段 `<js>` 拼好整页 HTML，中间一段 `a` 取出所有
+   链接，第二段 `<js>` 里写 `item.text()` / `item.attr('href')`）。Legado 传
+   下来的是 Jsoup Element，我们只有字符串，这些调用就是 `not a function`。
+   这里把「每个元素都是 HTML 片段」的字符串数组包成元素对象，其余数组原样
+   返回（普通字符串数组仍按字符串用）。 */
+function _wrapHtmlElementList(v) {
+  if (!Array.isArray(v) || v.length === 0) return v;
+  for (var i = 0; i < v.length; i++) {
+    var s = v[i];
+    if (typeof s !== 'string') return v;
+    var t = s.replace(/^\s+/, '');
+    if (t.charAt(0) !== '<' || t.indexOf('>') < 0) return v;
+  }
+  return _wrapElements(v);
 }
 
 /* Legado 的 Rhino 里 `<js>` 的 `result` 是**响应原文**（字符串），书源普遍写
@@ -169,6 +191,9 @@ function _wrapElement(html) {
   var el = {
     toString: function () { return s; },
     valueOf: function () { return s; },
+    // Dart 侧偶尔会把元素塞进 jsonEncode（段落链的中间结果），没这个就会
+    // 抛「Converting object to an encodable object failed」。
+    toJSON: function () { return s; },
     html: function () { return s; },
     outerHtml: function () { return s; },
     text: function () { return sendMessage('legado_elem_text', s); },
@@ -659,6 +684,57 @@ var cache = {
 
 var __memCache = {};
 
+// Legado 的 `source.getLoginInfoMap()` / `getHeaderMap()` 返回 Java 的
+// HashMap，书源里习惯写 `.get("下载书籍")`、`.containsKey(...)`。
+// 我们跨桥拿到的是普通 JS 对象，没有这些方法，源就会
+// `TypeError: not a function`。这里补一层 Map 形态的包装（原对象仍可读属性）。
+function __javaMap(obj) {
+  var src = (obj && typeof obj === 'object') ? obj : {};
+  var m = {};
+  for (var k in src) {
+    if (Object.prototype.hasOwnProperty.call(src, k)) m[k] = src[k];
+  }
+  // 方法必须**不可枚举**：header map 会被宿主当请求头遍历，方法一旦可枚举
+  // 就会混进请求头（`function(){…}`），整个请求失效。defineProperty 之后
+  // `for in` / Object.keys / JSON.stringify 都只看真实条目。
+  function def(name, fn) {
+    try {
+      Object.defineProperty(m, name, { value: fn, enumerable: false, configurable: true, writable: true });
+    } catch (e) { m[name] = fn; }
+  }
+  function keys() {
+    var out = [];
+    for (var k in m) {
+      if (Object.prototype.hasOwnProperty.call(m, k)) out.push(k);
+    }
+    return out;
+  }
+  def('get', function (k) {
+    var key = _str(k);
+    return Object.prototype.hasOwnProperty.call(m, key) ? m[key] : null;
+  });
+  def('put', function (k, v) { m[_str(k)] = v; return v; });
+  def('remove', function (k) { delete m[_str(k)]; });
+  def('containsKey', function (k) { return Object.prototype.hasOwnProperty.call(m, _str(k)); });
+  def('containsValue', function (v) {
+    return keys().some(function (k) { return m[k] === v; });
+  });
+  def('keySet', function () { return keys(); });
+  def('values', function () { return keys().map(function (k) { return m[k]; }); });
+  def('entrySet', function () {
+    return keys().map(function (k) { return { key: k, value: m[k] }; });
+  });
+  def('size', function () { return keys().length; });
+  def('isEmpty', function () { return keys().length === 0; });
+  def('toJSON', function () {
+    var out = {};
+    keys().forEach(function (k) { out[k] = m[k]; });
+    return out;
+  });
+  def('toString', function () { try { return JSON.stringify(m); } catch (e) { return '{}'; } });
+  return m;
+}
+
 /* ─────────────────────────────── source ────────────────────────────── */
 var source = {
   get key() { return sendMessage('legado_source_op', 'getKey', null); },
@@ -674,13 +750,13 @@ var source = {
   getSource: function () { return source; },
   getLoginJs: function () { return sendMessage('legado_source_op', 'getLoginJs', null); },
   login: function () { return sendMessage('legado_source_op', 'login', null); },
-  getHeaderMap: function (hasLoginHeader) { return sendMessage('legado_source_op', 'getHeaderMap', _bool(hasLoginHeader)); },
+  getHeaderMap: function (hasLoginHeader) { return __javaMap(sendMessage('legado_source_op', 'getHeaderMap', _bool(hasLoginHeader))); },
   getLoginHeader: function () { return sendMessage('legado_source_op', 'getLoginHeader', null); },
-  getLoginHeaderMap: function () { return sendMessage('legado_source_op', 'getLoginHeaderMap', null); },
+  getLoginHeaderMap: function () { return __javaMap(sendMessage('legado_source_op', 'getLoginHeaderMap', null)); },
   putLoginHeader: function (header) { return sendMessage('legado_source_op', 'putLoginHeader', _str(header)); },
   removeLoginHeader: function () { return sendMessage('legado_source_op', 'removeLoginHeader', null); },
   getLoginInfo: function () { return sendMessage('legado_source_op', 'getLoginInfo', null); },
-  getLoginInfoMap: function () { return sendMessage('legado_source_op', 'getLoginInfoMap', null); },
+  getLoginInfoMap: function () { return __javaMap(sendMessage('legado_source_op', 'getLoginInfoMap', null)); },
   putLoginInfo: function (info) { return sendMessage('legado_source_op', 'putLoginInfo', _str(info)); },
   removeLoginInfo: function () { return sendMessage('legado_source_op', 'removeLoginInfo', null); },
   getVariable: function () { return sendMessage('legado_source_op', 'getVariable', null); },

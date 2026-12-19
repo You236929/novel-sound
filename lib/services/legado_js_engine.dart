@@ -86,6 +86,14 @@ class LegadoJsContext {
   /// `result` 是否要以 InputStream 的形态暴露（Legado 里 `coverDecodeJs`
   /// 拿到的是图片流，书源会用 `result.read(buf)` 分块读）。
   bool resultAsStream = false;
+
+  /// `result` 里的 HTML 片段是否要包成元素对象。
+  ///
+  /// 只在规则链 `选择器段 → JS 段` 里为 true（`evalElementsTyped` 设置）：
+  /// Legado 那段传下来的是 Jsoup Element，脚本会 `item.text()` /
+  /// `item.attr('href')`。普通列表解析（书单 20 条 × 字段规则）必须保持
+  /// 字符串，否则 `result[i]` 的类型就变了。
+  bool wrapElementList = false;
   String title;
   String nextChapterUrl;
   bool fromBookInfo;
@@ -691,8 +699,31 @@ class LegadoJsEngine {
     return rewritten;
   }
 
+  /// 去掉脚本**末尾的整行注释与空行**。
+  ///
+  /// `_scriptValue` 把「最后一行」当脚本值包成 `return (...)`，而快读谷这类
+  /// 源会在 `get_page();` 后面再留一行 `//java.getString("text.下一页@href");`
+  /// 调试注释——注释被当成表达式后，`return (//…)` 里的 `)`/`;` 全被注释吃掉，
+  /// 整段脚本直接 `SyntaxError: unexpected token '}'`，正文/下一页全线失败。
+  static String _trimTrailingComments(String code) {
+    if (code.isEmpty) return code;
+    final lines = code.split('\n');
+    var cut = lines.length;
+    while (cut > 0) {
+      final l = lines[cut - 1].trim();
+      if (l.isEmpty || l.startsWith('//')) {
+        cut--;
+        continue;
+      }
+      break;
+    }
+    if (cut == lines.length) return code;
+    if (cut == 0) return '';
+    return lines.sublist(0, cut).join('\n');
+  }
+
   static String _wrapForAsyncReturn(String script) {
-    final trimmed = script.trim();
+    final trimmed = _trimTrailingComments(script.trim());
     if (trimmed.isEmpty) {
       return '(async function(){ return ""; }).call(globalThis)';
     }
@@ -1559,6 +1590,7 @@ class LegadoJsEngine {
       interpreter.setGlobal('speakText', usesSpeakText ? ctx.content : '');
       interpreter.setGlobal('speakSpeed', 0);
       interpreter.setGlobal('isLongClick', ctx.isLongClick);
+      interpreter.setGlobal('__legadoWrapResult', ctx.wrapElementList);
       interpreter.setGlobal('src', usesSrc ? ctx.content : '');
       interpreter.setGlobal(
         '__legadoResultRaw',
