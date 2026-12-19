@@ -572,7 +572,11 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
       !ImportedBookStore.isLocalBookId(widget.bookId) &&
       (!widget.localOnly ||
           widget.chapterCache != null ||
-          widget.bookId.startsWith('shuqi:'));
+          widget.bookId.startsWith('shuqi:') ||
+          // 书源（Legado）书同样走 `localOnly: true`（不碰番茄后端），
+          // 但正文本就是书源 loader 逐章取的，键是 `legado:<源>:<书>`，
+          // 落盘与离线阅读都不受影响。
+          widget.bookId.startsWith('legado:'));
 
   ChapterIllustrationScope? _illustrationScopeFor(Chapter chapter) {
     final cache = _diskCache;
