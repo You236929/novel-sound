@@ -1,11 +1,15 @@
 import 'dart:io';
 
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
+
+import 'package:cached_network_image/cached_network_image.dart';
 
 import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/services/legado_cover_refresh.dart';
 import 'package:fqapp/services/shelf_store.dart';
+import 'package:fqapp/widgets/shelf/shelf_cover_image.dart';
 
 /// 番茄这类书源的封面是带签名的临时地址，过期后服务端回 403，书架存的是
 /// 加入书架那一刻的快照，于是架上只剩占位图。这组用例盯两件事：
@@ -84,6 +88,43 @@ void main() {
         ),
         isTrue,
       );
+    });
+  });
+
+  group('带请求头的封面地址', () {
+    const withHeaders =
+        'https://cdn.uameta.ai/file/bucket-media/image/other/927a0.jpg,'
+        '{"method":"GET","headers":{"Referer":"uaa.com","User-Agent":"Mozilla/5.0"}}';
+
+    test('洗掉 ,{headers} 后缀只留地址', () {
+      expect(
+        LegadoCoverRefresh.cleanUrlOf(withHeaders),
+        'https://cdn.uameta.ai/file/bucket-media/image/other/927a0.jpg',
+      );
+      expect(LegadoCoverRefresh.cleanUrlOf(signed), isNull);
+      expect(LegadoCoverRefresh.cleanUrlOf(''), isNull);
+    });
+
+    testWidgets('书架封面按纯地址渲染，请求头带进下载器', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: ShelfCoverImage(
+              item: itemWith(withHeaders),
+              width: 56,
+              height: 76,
+            ),
+          ),
+        ),
+      );
+      final cached = tester.widget<CachedNetworkImage>(
+        find.byType(CachedNetworkImage),
+      );
+      expect(
+        cached.imageUrl,
+        'https://cdn.uameta.ai/file/bucket-media/image/other/927a0.jpg',
+      );
+      expect(cached.httpHeaders, containsPair('Referer', 'uaa.com'));
     });
   });
 

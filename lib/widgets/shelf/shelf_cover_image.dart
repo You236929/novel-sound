@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../models/media_item.dart';
+import '../../services/legado_media_ref.dart';
 import '../../services/app_theme.dart';
 import '../../services/poster_cache.dart';
 import '../../services/theme_package.dart';
@@ -90,7 +91,9 @@ ImageProvider<Object> shelfCoverImageProvider(
   double width,
   double devicePixelRatio,
 ) {
-  final value = url.trim();
+  // 书源封面是 `地址,{"headers":{…}}` 的写法（Legado 约定）：直接当 URL 用会
+  // 在 `{`、引号和空格上让 `Uri.parse` 抛异常，书架只剩占位图。
+  final value = LegadoMediaRef.parse(url).url;
   final decodeWidth = shelfCoverDecodeWidth(width, devicePixelRatio);
   if (isRemoteCover(value)) {
     // 与 [ShelfCoverImage] 的 CachedNetworkImage(memCacheWidth) 保持同一个
@@ -120,7 +123,8 @@ Future<void> precacheShelfCover(
   double width, {
   double? devicePixelRatio,
 }) async {
-  final value = url.trim();
+  final ref = LegadoMediaRef.parse(url);
+  final value = ref.url;
   if (!isRemoteCover(value)) return;
   final ratio = devicePixelRatio ?? MediaQuery.devicePixelRatioOf(context);
   try {
@@ -246,7 +250,11 @@ class ShelfCoverImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final baseFallback = fallback ?? _fallback();
-    final value = item.cover.trim();
+    // 书源封面可能写成 `地址,{"method":"GET","headers":{…}}`：地址要剥出来，
+    // 请求头要真的带上（有些站不带 Referer 就 403）。
+    final coverRef = LegadoMediaRef.parse(item.cover);
+    final value = coverRef.url;
+    final coverHeaders = coverRef.headers;
     final decode =
         decodeWidth ??
         shelfCoverDecodeWidth(width, MediaQuery.devicePixelRatioOf(context));
@@ -276,6 +284,7 @@ class ShelfCoverImage extends StatelessWidget {
       art = CachedNetworkImage(
         cacheManager: PosterCache.instance,
         imageUrl: value,
+        httpHeaders: coverHeaders.isEmpty ? null : coverHeaders,
         fit: fit,
         memCacheWidth: decode,
         // New grid cells enter the viewport continuously while scrolling.

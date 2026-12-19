@@ -1,5 +1,6 @@
 import '../models/media_item.dart';
 import 'legado_book_service.dart';
+import 'legado_media_ref.dart';
 import 'legado_reader_bridge.dart';
 import 'legado_source_store.dart';
 import 'shelf_store.dart';
@@ -51,6 +52,18 @@ class LegadoCoverRefresh {
     if (expiry == null) return false;
     final current = now ?? DateTime.now();
     return current.isAfter(expiry.subtract(const Duration(minutes: 1)));
+  }
+
+  /// 把 `地址,{"headers":{…}}` 洗成纯地址（不发请求）。
+  ///
+  /// 书源里封面常这么写，书架如果照抄整串，`Uri.parse` 会在花括号与空格上
+  /// 抛异常，封面就再也加载不出来。返回 `null` 表示不用改。
+  static String? cleanUrlOf(String cover) {
+    final raw = cover.trim();
+    if (!raw.contains(',{')) return null;
+    final url = LegadoMediaRef.parse(raw).url;
+    if (url.isEmpty || url == raw) return null;
+    return url;
   }
 
   /// 空封面或签名已过期：值得重新取一次。

@@ -818,6 +818,15 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   /// 一次最多刷 [_legadoCoverBatchSize] 本、两两并发，既能把用户最常见的
   /// 「最近加的那几本」补上，又不会在书架一打开就打出几十个详情请求。
   Future<bool> _refreshLegadoCovers() async {
+    var changed = false;
+    // 先把 `地址,{headers}` 这种带选项的写法洗成纯地址：不发请求，纯粹修数据。
+    for (final record in _shelf) {
+      final item = record.item;
+      if (!LegadoReaderBridge.isLegadoItem(item)) continue;
+      final cleaned = LegadoCoverRefresh.cleanUrlOf(item.cover);
+      if (cleaned == null) continue;
+      changed |= await ShelfStore.instance.replaceCover(item, cleaned);
+    }
     final targets = <MediaItem>[];
     for (final record in _shelf) {
       final item = record.item;
@@ -826,8 +835,7 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
       targets.add(item);
       if (targets.length >= _legadoCoverBatchSize) break;
     }
-    if (targets.isEmpty) return false;
-    var changed = false;
+    if (targets.isEmpty) return changed;
     for (var start = 0; start < targets.length; start += 2) {
       if (!mounted || !_visible) break;
       final batch = targets.skip(start).take(2).toList(growable: false);
