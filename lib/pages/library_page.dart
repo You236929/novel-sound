@@ -35,6 +35,7 @@ import '../services/connectivity_status.dart';
 import '../services/desktop_platform.dart';
 import '../services/imported_book_store.dart';
 import '../services/last_read_launcher.dart';
+import '../services/legado_cover_refresh.dart';
 import '../services/legado_reader_bridge.dart';
 import '../services/legado_source_store.dart';
 import '../services/platform_capabilities.dart';
@@ -133,6 +134,10 @@ enum _MenuAction {
 /// 隐藏 tab 不重建）全部保留。
 /// 一次批量更新探测覆盖的书数：官方 `bookapi/multi-detail` 的单批上限。
 const int _updateProbeBatchSize = 100;
+
+/// 书架打开时最多刷几本书源书的过期封面：够覆盖最近加的书，又不至于
+/// 一次打出几十个详情请求。
+const int _legadoCoverBatchSize = 6;
 
 class LibraryPage extends StatefulWidget {
   /// 空书架上的「去书城找书」要切到首页 tab；由 RootShell 注入，测试里可以为
@@ -774,6 +779,10 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
           // 官方批量详情：100 本一个请求，替代「每本一次 detail」的 N+1。
           changed |= await _probeUpdatesBatch(books);
         }
+        // 书源书的封面是带签名的临时地址，过期后服务端回 403，架上只剩
+        // 占位图。这里把过期/空封面重新取一次（每次最多几本，失败不影响
+        // 其它书）。
+        changed |= await _refreshLegadoCovers();
       }
     }
     // One rebuild for the whole sweep instead of one per batch.
@@ -800,6 +809,43 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
           }
         }),
       );
+    }
+    return changed;
+  }
+
+  /// 书源书封面刷新：签名地址过期后书架只剩占位图，用书源规则重取一次。
+  ///
+  /// 一次最多刷 [_legadoCoverBatchSize] 本、两两并发，既能把用户最常见的
+  /// 「最近加的那几本」补上，又不会在书架一打开就打出几十个详情请求。
+  Future<bool> _refreshLegadoCovers() async {
+    final targets = <MediaItem>[];
+    for (final record in _shelf) {
+      final item = record.item;
+      if (!LegadoReaderBridge.isLegadoItem(item)) continue;
+      if (!LegadoCoverRefresh.needsRefresh(item.cover)) continue;
+      targets.add(item);
+      if (targets.length >= _legadoCoverBatchSize) break;
+    }
+    if (targets.isEmpty) return false;
+    var changed = false;
+    for (var start = 0; start < targets.length; start += 2) {
+      if (!mounted || !_visible) break;
+      final batch = targets.skip(start).take(2).toList(growable: false);
+      final covers = await Future.wait(
+        batch.map((item) async {
+          try {
+            return await LegadoCoverRefresh.instance.refresh(item);
+          } catch (_) {
+            return null;
+          }
+        }),
+      );
+      for (var i = 0; i < covers.length; i++) {
+        final cover = covers[i];
+        if (cover == null) continue;
+        changed |= await ShelfStore.instance.replaceCover(batch[i], cover);
+      }
+      await Future<void>.delayed(Duration.zero);
     }
     return changed;
   }
