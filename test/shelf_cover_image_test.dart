@@ -337,4 +337,26 @@ void main() {
     await precacheShelfCover(context, '/tmp/cover.png', 120);
     await precacheShelfCover(context, '', 120);
   });
+
+  test('本地路径封面不会被书源选项解析吞成空地址', () {
+    // 回归：shelfCoverImageProvider 曾经一律走 LegadoMediaRef.parse，
+    // 而非 http 地址会被判成空，导入书/主题的本地封面全部只剩占位图。
+    expect(shelfCoverRef('/tmp/a/cover.png').url, '/tmp/a/cover.png');
+    expect(
+      shelfCoverRef('file:///tmp/a/cover.svg').url,
+      'file:///tmp/a/cover.svg',
+    );
+    expect(
+      shelfCoverImageProvider('/tmp/a/cover.png', 120, 2),
+      isA<ResizeImage>(),
+    );
+    // 书源的 `地址,{headers}` 仍然只保留地址。
+    expect(
+      shelfCoverRef('https://cdn.test/a.jpg,{"headers":{"Referer":"x"}}').url,
+      'https://cdn.test/a.jpg',
+    );
+    // 真正的「空地址 + 选项」还是空封面。
+    expect(shelfCoverRef(',{"headers":{"Referer":"x"}}').isEmpty, isTrue);
+    expect(shelfCoverRef('  ').isEmpty, isTrue);
+  });
 }
