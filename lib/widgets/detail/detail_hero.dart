@@ -156,7 +156,9 @@ class DetailHero extends StatelessWidget {
     final category = detail?.category.trim() ?? '';
     final rank = detail?.rankLabel ?? '';
     final latest = lastChapterTitle?.trim() ?? '';
-    final updating = detail?.creationStatus == 1 && latest.isNotEmpty
+    // 只有「已完结」才不显示更新行。连载状态未知（书源没写状态、kind 里也
+    // 没有）时，手里既然有最新章节就不该整行丢掉。
+    final updating = detail?.creationStatus != 0 && latest.isNotEmpty
         ? '更新至 $latest'
         : '';
     final tags = detail?.tags ?? const <String>[];
@@ -306,7 +308,9 @@ class DetailHero extends StatelessWidget {
     final readers = detail?.readLabel ?? '';
     final rank = detail?.rankLabel ?? '';
     final latest = lastChapterTitle?.trim() ?? '';
-    final updating = detail?.creationStatus == 1 && latest.isNotEmpty
+    // 只有「已完结」才不显示更新行。连载状态未知（书源没写状态、kind 里也
+    // 没有）时，手里既然有最新章节就不该整行丢掉。
+    final updating = detail?.creationStatus != 0 && latest.isNotEmpty
         ? '更新至 $latest'
         : '';
     final tags = detail?.tags ?? const <String>[];

@@ -1,0 +1,46 @@
+[
+ {
+  "bookSourceName": "  🐧DEMO  qq男榜",
+  "bookSourceUrl": "DragonQuestdemox",
+  "bookSourceType": 0,
+  "bookSourceGroup": "QQ,☁️起点更新",
+  "header": "{\n\t\"User-Agent\":\"Mozilla/5.0 (Linux; Android 10; MI 8 Build/QKQ1.190828.002; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/83.0.4103.101 Mobile Safari/537.36\",\n\t\"Referer\":\"https://site23.test/qbread\"\n\t}",
+  "searchUrl": "https://site23.test/wechat?keyword={{key}}&start={{page-1}}&end=19",
+  "ruleSearch": {
+   "author": "$.author",
+   "bookList": "$.booklist[*]",
+   "bookUrl": "$.bid\n<js>1100000000+parseInt(result)</js>\nhttps://site23.test/qbread/api/novel/intro-info?bookid={{result}}",
+   "checkKeyWord": "人在香江，缔造全球商业帝国",
+   "coverUrl": "$.bid\n@js:\nvar s = result\nfunction gt(s){\n\tlet a = s.slice(-3)\n\tif(a<10){\n\t\t\tn = s.slice(-1)\n\t\t}\n\telse if(a<100){\n\t\t\tn = s.slice(-2)\n\t\t}\n\telse{\n\t\t\tn = a\n\t\t}\n\treturn n\n}\n\"http://site25.test/cover/\"+gt(s)+\"/\"+s+\"/b_\"+s+\".jpg\"",
+   "intro": "$.intro",
+   "kind": "{{$.categoryInfoV4\n##\\d.*?\\:(.*?)\\:.*?(,|$)##$1$2}}\n{{$.updateInfo##已更新至.*##连载中}}\n##小说,",
+   "lastChapter": "$.updateInfo##已更新至##第",
+   "name": "$.title",
+   "wordCount": "$.totalWords"
+  },
+  "ruleBookInfo": {
+   "author": "$.author",
+   "coverUrl": "$.picurl",
+   "init": "$.data.bookInfo",
+   "intro": "<p>{{(t=String(java.getString('$.tag'))).length?'🏷️ '+t.replace(/\\|/g,', '):''}}</p>{{'\\n&lrm;'}}\n<p>{{$.summary}}</p>",
+   "kind": "{{$.userscore}}分\n{{$.subject}}\n{{java.getString('$.isfinish')=='true'?'已完结':'连载中'}}\n{{java.put('time',String(java.timeFormat(java.getString('$.lastUpdatetime')*1000)).replace(/\\//g,'-').replace(/\\s.*/,''))}}",
+   "lastChapter": "{{$.lastSerialname}} • {{java.get('time')}}",
+   "name": "$.resourceName",
+   "tocUrl": "https://site23.test/qbread/api/book/all-chapter?bookId={{$.resourceID}}",
+   "wordCount": "$.contentsize"
+  },
+  "ruleToc": {
+   "chapterList": "$.rows",
+   "chapterName": "$.serialName",
+   "chapterUrl": "https://site23.test/be-api/content/ads-read,{\n\t\"method\": \"POST\",\n\t\"body\": {\n\t\t\"Scene\": \"chapter\",\n\t\t\"ContentAnchorBatch\": [{\n\t\t\t\t\"BookID\": \"{{baseUrl.match(/bookId=(\\d+)/)[1]}}\",\n\t\t\t\t\"ChapterSeqNo\": [{{$.serialID}}]\n\t\t\t}]\n\t},\n\t\"headers\": {\n\t\t\"Q-GUID\": \"4aa27c7cf2d9aca3359656ea186488cb\"\n\t}\n}",
+   "isPay": "$.isFree",
+   "isVip": "//删掉这行字，vip章节会显示🔓\n$.isFree"
+  },
+  "ruleContent": {
+   "content": "<p>{{$.data.Content[0].Content}}</p>"
+  },
+  "enabledCookieJar": false,
+  "loginCheckJs": "//移除cookie\nhost=baseUrl.substring(0,baseUrl.indexOf(\"/\",9));\n\n//java.log(JSON.stringify(cookie.getCookie(host)))\n\ncookie.removeCookie(host);\n\nresult;",
+  "exploreUrl": ""
+ }
+]

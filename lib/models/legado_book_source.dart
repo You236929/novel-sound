@@ -23,6 +23,7 @@ class LegadoBookSource {
     this.loginUrl = '',
     this.loginUi = '',
     this.loginCheckJs = '',
+    this.coverDecodeJs = '',
     this.concurrentRate = '',
     this.jsLib = '',
     this.variableComment = '',
@@ -36,6 +37,7 @@ class LegadoBookSource {
     this.ruleBookInfo,
     this.ruleToc,
     this.ruleContent,
+    this.ruleReview,
     this.extraFields = const {},
   });
 
@@ -55,6 +57,9 @@ class LegadoBookSource {
   final String loginUrl;
   final String loginUi;
   final String loginCheckJs;
+
+  /// 封面解密 JS：`result` 是原始字节，脚本返回解密后的字节。
+  final String coverDecodeJs;
   final String concurrentRate;
   final String jsLib;
   final String variableComment;
@@ -70,6 +75,9 @@ class LegadoBookSource {
   final LegadoTocRule? ruleToc;
   final LegadoContentRule? ruleContent;
 
+  /// 段评规则（Legado 原生 `ruleReview`）。
+  final LegadoReviewRule? ruleReview;
+
   /// Preserves any non-standard fields present in imported community JSON.
   final Map<String, dynamic> extraFields;
 
@@ -79,6 +87,51 @@ class LegadoBookSource {
     final digest = sha256.convert(utf8.encode(bookSourceUrl.trim())).toString();
     return 'legado_${digest.substring(0, 16)}';
   }
+
+  /// 规则指纹：jsLib 与全部规则做一次哈希。
+  ///
+  /// 社区里同一个 `bookSourceUrl` 常有多个版本（例如某社区合集的的
+  /// 新旧两版同时装进 App），它们 jsLib、规则完全不同，但 [sourceKey] 相同。
+  /// JS 解释器会话和跨阶段变量如果只按 [sourceKey] 复用，后跑的那个版本会把
+  /// 另一个版本的 jsLib 顶掉，表现为「加了新源之后旧源目录加载失败」。
+  /// 会话/变量改按 [sessionKey]（sourceKey + 指纹）隔离；持久化的 cookie、
+  /// 阅读进度仍按 [sourceKey]（站点维度）走，不做迁移。
+  /// 规则指纹要 hash 整个 jsLib（常见 100KB 上下），发现页/目录页每次求值都会
+  /// 读 [sessionKey]，不缓存就是每条规则多算一次 sha256（实测 3ms）。类上有
+  /// const 构造，只能借 Expando 挂在实例上。
+  static final Expando<String> _fingerprintMemo = Expando<String>('fingerprint');
+
+  String get rulesFingerprint {
+    final cached = _fingerprintMemo[this];
+    if (cached != null) return cached;
+    final buffer = StringBuffer()
+      ..write(searchUrl)
+      ..write('\u0001')
+      ..write(exploreUrl)
+      ..write('\u0001')
+      ..write(jsLib)
+      ..write('\u0001')
+      ..write(jsonEncode(ruleExplore))
+      ..write('\u0001')
+      ..write(jsonEncode(ruleSearch))
+      ..write('\u0001')
+      ..write(jsonEncode(ruleBookInfo))
+      ..write('\u0001')
+      ..write(jsonEncode(ruleToc))
+      ..write('\u0001')
+      ..write(jsonEncode(ruleContent))
+      ..write('\u0001')
+      ..write(jsonEncode(ruleReview));
+    final digest = sha256
+        .convert(utf8.encode(buffer.toString()))
+        .toString()
+        .substring(0, 8);
+    _fingerprintMemo[this] = digest;
+    return digest;
+  }
+
+  /// JS 会话与源级变量的隔离键：同 URL 的不同版本互不干扰。
+  String get sessionKey => '${sourceKey}_$rulesFingerprint';
 
   /// Parsed group tags split by `,` / `，` / `;` / `；`.
   List<String> get groups {
@@ -99,9 +152,11 @@ class LegadoBookSource {
   bool get supportsExplore =>
       enabledExplore &&
       exploreUrl.trim().isNotEmpty &&
-      (ruleExplore?.bookList.trim().isNotEmpty ??
-          ruleSearch?.bookList.trim().isNotEmpty ??
-          false);
+      // 发现列表规则可以写在 `ruleExplore`，也可以只写在 `ruleSearch` 里
+      // （很多源 `ruleExplore` 是空对象 `{}`，靠搜索规则复用）。空对象不算
+      // 命中，必须用 `||` 而不是 `??`，否则这类源整块发现被判成「不支持」。
+      ((ruleExplore?.bookList.trim().isNotEmpty ?? false) ||
+          (ruleSearch?.bookList.trim().isNotEmpty ?? false));
 
   String get typeLabel => switch (bookSourceType) {
     1 => '音频',
@@ -125,6 +180,7 @@ class LegadoBookSource {
     String? loginUrl,
     String? loginUi,
     String? loginCheckJs,
+    String? coverDecodeJs,
     String? concurrentRate,
     String? jsLib,
     String? variableComment,
@@ -138,6 +194,7 @@ class LegadoBookSource {
     LegadoBookInfoRule? ruleBookInfo,
     LegadoTocRule? ruleToc,
     LegadoContentRule? ruleContent,
+    LegadoReviewRule? ruleReview,
     Map<String, dynamic>? extraFields,
   }) {
     return LegadoBookSource(
@@ -155,6 +212,7 @@ class LegadoBookSource {
       loginUrl: loginUrl ?? this.loginUrl,
       loginUi: loginUi ?? this.loginUi,
       loginCheckJs: loginCheckJs ?? this.loginCheckJs,
+      coverDecodeJs: coverDecodeJs ?? this.coverDecodeJs,
       concurrentRate: concurrentRate ?? this.concurrentRate,
       jsLib: jsLib ?? this.jsLib,
       variableComment: variableComment ?? this.variableComment,
@@ -168,6 +226,7 @@ class LegadoBookSource {
       ruleBookInfo: ruleBookInfo ?? this.ruleBookInfo,
       ruleToc: ruleToc ?? this.ruleToc,
       ruleContent: ruleContent ?? this.ruleContent,
+      ruleReview: ruleReview ?? this.ruleReview,
       extraFields: extraFields ?? this.extraFields,
     );
   }
@@ -200,6 +259,7 @@ class LegadoBookSource {
     'ruleBookInfo',
     'ruleToc',
     'ruleContent',
+    'ruleReview',
   };
 
   static String _asStr(dynamic v) => v == null ? '' : v.toString();
@@ -244,6 +304,7 @@ class LegadoBookSource {
     final bi = _asMap(j['ruleBookInfo']);
     final rt = _asMap(j['ruleToc']);
     final rc = _asMap(j['ruleContent']);
+    final rr = _asMap(j['ruleReview']);
 
     return LegadoBookSource(
       bookSourceUrl: url,
@@ -260,6 +321,7 @@ class LegadoBookSource {
       loginUrl: _asStr(j['loginUrl']),
       loginUi: _asStr(j['loginUi']),
       loginCheckJs: _asStr(j['loginCheckJs']),
+      coverDecodeJs: _asStr(j['coverDecodeJs']),
       concurrentRate: _asStr(j['concurrentRate']),
       jsLib: _asStr(j['jsLib']),
       variableComment: _asStr(j['variableComment']),
@@ -273,6 +335,7 @@ class LegadoBookSource {
       ruleBookInfo: bi == null ? null : LegadoBookInfoRule.fromJson(bi),
       ruleToc: rt == null ? null : LegadoTocRule.fromJson(rt),
       ruleContent: rc == null ? null : LegadoContentRule.fromJson(rc),
+      ruleReview: rr == null ? null : LegadoReviewRule.fromJson(rr),
       extraFields: extras,
     );
   }
@@ -294,6 +357,7 @@ class LegadoBookSource {
       if (loginUrl.isNotEmpty) 'loginUrl': loginUrl,
       if (loginUi.isNotEmpty) 'loginUi': loginUi,
       if (loginCheckJs.isNotEmpty) 'loginCheckJs': loginCheckJs,
+      if (coverDecodeJs.isNotEmpty) 'coverDecodeJs': coverDecodeJs,
       if (concurrentRate.isNotEmpty) 'concurrentRate': concurrentRate,
       if (jsLib.isNotEmpty) 'jsLib': jsLib,
       if (variableComment.isNotEmpty) 'variableComment': variableComment,
@@ -307,6 +371,7 @@ class LegadoBookSource {
       if (ruleBookInfo != null) 'ruleBookInfo': ruleBookInfo!.toJson(),
       if (ruleToc != null) 'ruleToc': ruleToc!.toJson(),
       if (ruleContent != null) 'ruleContent': ruleContent!.toJson(),
+      if (ruleReview != null) 'ruleReview': ruleReview!.toJson(),
     };
     return map;
   }
@@ -567,6 +632,7 @@ class LegadoContentRule {
     this.sourceRegex = '',
     this.replaceRegex = '',
     this.imageStyle = '',
+    this.imageDecode = '',
     this.payAction = '',
   });
 
@@ -577,6 +643,9 @@ class LegadoContentRule {
   final String sourceRegex;
   final String replaceRegex;
   final String imageStyle;
+
+  /// 正文图片解密 JS：`result` 是原始字节，`src` 是图片地址。
+  final String imageDecode;
   final String payAction;
 
   static String _s(dynamic v) => v == null ? '' : v.toString();
@@ -590,6 +659,7 @@ class LegadoContentRule {
         sourceRegex: _s(j['sourceRegex']),
         replaceRegex: _s(j['replaceRegex']),
         imageStyle: _s(j['imageStyle']),
+        imageDecode: _s(j['imageDecode']),
         payAction: _s(j['payAction']),
       );
 
@@ -601,7 +671,140 @@ class LegadoContentRule {
     if (sourceRegex.isNotEmpty) 'sourceRegex': sourceRegex,
     if (replaceRegex.isNotEmpty) 'replaceRegex': replaceRegex,
     if (imageStyle.isNotEmpty) 'imageStyle': imageStyle,
+    if (imageDecode.isNotEmpty) 'imageDecode': imageDecode,
     if (payAction.isNotEmpty) 'payAction': payAction,
+  };
+}
+
+/// 段评规则：Legado 原生的 `ruleReview`。
+///
+/// 协议分三层，和 Legado 的 `ReviewRuleParser` 一一对应：
+///
+/// 1. **摘要**：`reviewSummaryUrl` 请求回来一份「每段评论数」的列表，
+///    `summaryListRule` 取出条目，`summaryParagraphIndexRule` 给段落序号
+///    （1 开始，缺省按条目顺序），`summaryCountRule` 给该段评论数，
+///    `summaryParagraphDataRule` 给该段的附加数据（透传给详情 URL 用）。
+///    只有「序号非 0 且评论数 > 0」的段落才会出气泡。
+/// 2. **详情**：点某一段时用 `reviewDetailUrl` 拉这一段的评论列表，
+///    `detailListRule` 取条目，其余 `detail*Rule` 取字段；
+///    `reviewDetailNextPageUrl` 给下一页。
+/// 3. **回复**：`reviewQuoteUrl` 拉某条评论的回复，`replyListRule` 取条目。
+///
+/// 段评内容是 JSON 字符串（`{"text","img","time","likeCount","replyCount"}`）
+/// 时按 Legado 的 `parseContentProtocol` 拆开，否则整串当正文。
+class LegadoReviewRule {
+  const LegadoReviewRule({
+    this.enabled = false,
+    this.reviewSummaryUrl = '',
+    this.summaryListRule = '',
+    this.summaryParagraphIndexRule = '',
+    this.summaryParagraphDataRule = '',
+    this.summaryCountRule = '',
+    this.reviewDetailUrl = '',
+    this.reviewDetailNextPageUrl = '',
+    this.detailListRule = '',
+    this.detailIdRule = '',
+    this.detailAvatarRule = '',
+    this.detailNameRule = '',
+    this.detailBadgeRule = '',
+    this.detailContentRule = '',
+    this.reviewQuoteUrl = '',
+    this.replyListRule = '',
+    this.replyIdRule = '',
+    this.replyAvatarRule = '',
+    this.replyNameRule = '',
+    this.replyBadgeRule = '',
+    this.replyContentRule = '',
+  });
+
+  final bool enabled;
+  final String reviewSummaryUrl;
+  final String summaryListRule;
+  final String summaryParagraphIndexRule;
+  final String summaryParagraphDataRule;
+  final String summaryCountRule;
+  final String reviewDetailUrl;
+  final String reviewDetailNextPageUrl;
+  final String detailListRule;
+  final String detailIdRule;
+  final String detailAvatarRule;
+  final String detailNameRule;
+  final String detailBadgeRule;
+  final String detailContentRule;
+  final String reviewQuoteUrl;
+  final String replyListRule;
+  final String replyIdRule;
+  final String replyAvatarRule;
+  final String replyNameRule;
+  final String replyBadgeRule;
+  final String replyContentRule;
+
+  /// 和 Legado 的 `configuredSummaryUrl()` 同一套门槛：没开、或摘要三条
+  /// 核心规则缺一条，就等于「这个源没配段评」，气泡整块不出现。
+  bool get hasSummary =>
+      enabled &&
+      reviewSummaryUrl.trim().isNotEmpty &&
+      summaryListRule.trim().isNotEmpty &&
+      summaryParagraphIndexRule.trim().isNotEmpty &&
+      summaryCountRule.trim().isNotEmpty;
+
+  bool get hasDetail => detailListRule.trim().isNotEmpty;
+
+  bool get hasReplies => replyListRule.trim().isNotEmpty;
+
+  static String _s(dynamic v) => v == null ? '' : v.toString();
+
+  factory LegadoReviewRule.fromJson(Map<String, dynamic> j) => LegadoReviewRule(
+    enabled: j['enabled'] is bool
+        ? j['enabled'] as bool
+        : _s(j['enabled']).trim().toLowerCase() == 'true',
+    reviewSummaryUrl: _s(j['reviewSummaryUrl']),
+    summaryListRule: _s(j['summaryListRule']),
+    summaryParagraphIndexRule: _s(j['summaryParagraphIndexRule']),
+    summaryParagraphDataRule: _s(j['summaryParagraphDataRule']),
+    summaryCountRule: _s(j['summaryCountRule']),
+    reviewDetailUrl: _s(j['reviewDetailUrl']),
+    reviewDetailNextPageUrl: _s(j['reviewDetailNextPageUrl']),
+    detailListRule: _s(j['detailListRule']),
+    detailIdRule: _s(j['detailIdRule']),
+    detailAvatarRule: _s(j['detailAvatarRule']),
+    detailNameRule: _s(j['detailNameRule']),
+    detailBadgeRule: _s(j['detailBadgeRule']),
+    detailContentRule: _s(j['detailContentRule']),
+    reviewQuoteUrl: _s(j['reviewQuoteUrl']),
+    replyListRule: _s(j['replyListRule']),
+    replyIdRule: _s(j['replyIdRule']),
+    replyAvatarRule: _s(j['replyAvatarRule']),
+    replyNameRule: _s(j['replyNameRule']),
+    replyBadgeRule: _s(j['replyBadgeRule']),
+    replyContentRule: _s(j['replyContentRule']),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'enabled': enabled,
+    if (reviewSummaryUrl.isNotEmpty) 'reviewSummaryUrl': reviewSummaryUrl,
+    if (summaryListRule.isNotEmpty) 'summaryListRule': summaryListRule,
+    if (summaryParagraphIndexRule.isNotEmpty)
+      'summaryParagraphIndexRule': summaryParagraphIndexRule,
+    if (summaryParagraphDataRule.isNotEmpty)
+      'summaryParagraphDataRule': summaryParagraphDataRule,
+    if (summaryCountRule.isNotEmpty) 'summaryCountRule': summaryCountRule,
+    if (reviewDetailUrl.isNotEmpty) 'reviewDetailUrl': reviewDetailUrl,
+    if (reviewDetailNextPageUrl.isNotEmpty)
+      'reviewDetailNextPageUrl': reviewDetailNextPageUrl,
+    if (detailListRule.isNotEmpty) 'detailListRule': detailListRule,
+    if (detailIdRule.isNotEmpty) 'detailIdRule': detailIdRule,
+    if (detailAvatarRule.isNotEmpty) 'detailAvatarRule': detailAvatarRule,
+    if (detailNameRule.isNotEmpty) 'detailNameRule': detailNameRule,
+    if (detailBadgeRule.isNotEmpty) 'detailBadgeRule': detailBadgeRule,
+    if (detailContentRule.isNotEmpty) 'detailContentRule': detailContentRule,
+    if (reviewQuoteUrl.isNotEmpty) 'reviewQuoteUrl': reviewQuoteUrl,
+    if (replyListRule.isNotEmpty) 'replyListRule': replyListRule,
+    if (replyIdRule.isNotEmpty) 'replyIdRule': replyIdRule,
+    if (replyAvatarRule.isNotEmpty) 'replyAvatarRule': replyAvatarRule,
+    if (replyNameRule.isNotEmpty) 'replyNameRule': replyNameRule,
+    if (replyBadgeRule.isNotEmpty) 'replyBadgeRule': replyBadgeRule,
+    if (replyContentRule.isNotEmpty) 'replyContentRule': replyContentRule,
   };
 }
 

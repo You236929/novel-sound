@@ -13,7 +13,9 @@ import 'package:fqapp/pages/reader_page.dart';
 import 'package:fqapp/pages/shuqi_detail_page.dart';
 import 'package:fqapp/services/api_client.dart';
 import 'package:fqapp/services/app_theme_style.dart';
+import 'package:fqapp/services/chapter_cache_store.dart';
 import 'package:fqapp/services/reader_device.dart';
+import 'package:fqapp/widgets/chapter_cache_sheet.dart';
 import 'package:fqapp/widgets/reader/reader_classic_chrome.dart';
 import 'package:fqapp/widgets/reader/reader_classic_more_sheet.dart';
 import 'package:fqapp/widgets/reader/reader_directory_sheet.dart';
@@ -198,6 +200,39 @@ void main() {
       await pumpReaderAndSettle(tester);
     },
   );
+testWidgets(
+    'source book (localOnly, not imported) keeps the cache entry',
+    (tester) async {
+      final cache = MemoryChapterCache();
+      await _pumpReader(
+        tester,
+        book: _book('legado:0123456789ab:0123456789abcdef'),
+        localOnly: true,
+        detailLoader: () async => const BookDetail(),
+        chapterCache: cache,
+      );
+      await _openControls(tester);
+      final toolbar = tester.widget<ReaderClassicToolbar>(
+        find.byType(ReaderClassicToolbar),
+      );
+      // 缓存走 loader + 本地缓存，与番茄后端无关：书源书也要有入口。
+      expect(toolbar.showCache, isTrue);
+      expect(_key('reader-cache'), findsOneWidget);
+      // 正文已落到注入的缓存里（`legado:` 书同样走磁盘缓存）。
+      expect(
+        cache.content['legado:0123456789ab:0123456789abcdef']?['chapter-1'],
+        contains('第一章的正文'),
+      );
+      await tester.tap(_key('reader-cache'));
+      await pumpReaderAndSettle(tester);
+      expect(find.byType(ChapterCacheSheet), findsOneWidget);
+      await tester.tapAt(const Offset(20, 20));
+      await pumpReaderAndSettle(tester);
+      expect(tester.takeException(), isNull);
+      await pumpReaderWidget(tester, const SizedBox());
+      await pumpReaderAndSettle(tester);
+    },
+  );
 }
 
 const _channels = [
@@ -228,6 +263,7 @@ Future<void> _pumpReader(
   required bool localOnly,
   required Future<BookDetail> Function() detailLoader,
   String? readerBookId,
+  ChapterCache? chapterCache,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
@@ -250,7 +286,7 @@ Future<void> _pumpReader(
         bookDetailLoader: detailLoader,
         readerDevice: _Device(),
         readerStore: MemoryReaderStore(),
-        chapterCache: MemoryChapterCache(),
+        chapterCache: chapterCache ?? MemoryChapterCache(),
         chapterLoader: (_) async => '第一章的正文。',
       ),
     ),

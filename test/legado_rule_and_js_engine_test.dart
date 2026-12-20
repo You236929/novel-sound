@@ -307,4 +307,43 @@ void main() {
       expect(checkDead.ok, isFalse);
     },
   );
+
+  test('脚本死循环在跑之前就被拦下，不会冻住界面', () async {
+    final httpClient = LegadoHttpClient(
+      client: MockClient((_) async => http.Response('', 200)),
+    );
+    final js = LegadoJsEngine(httpClient: httpClient);
+    final ctx = LegadoJsContext(
+      source: dummySource,
+      baseUrl: 'https://novel.example.test/list',
+    );
+    final sw = Stopwatch()..start();
+    await expectLater(
+      js.eval('var a = 0;\nwhile (true) { a++; }', ctx),
+      throwsA(
+        isA<LegadoJsRuleException>().having(
+          (e) => e.message,
+          'message',
+          contains('死循环'),
+        ),
+      ),
+    );
+    expect(sw.elapsedMilliseconds, lessThan(2000));
+  });
+
+  test('带 break 的轮询循环照常执行', () async {
+    final httpClient = LegadoHttpClient(
+      client: MockClient((_) async => http.Response('', 200)),
+    );
+    final js = LegadoJsEngine(httpClient: httpClient);
+    final ctx = LegadoJsContext(
+      source: dummySource,
+      baseUrl: 'https://novel.example.test/list',
+    );
+    final out = await js.eval(
+      'var i = 0; while (true) { i++; if (i > 3) break; } i',
+      ctx,
+    );
+    expect(out, 4);
+  });
 }

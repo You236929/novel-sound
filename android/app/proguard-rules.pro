@@ -79,3 +79,17 @@
 # The SMB sync connection uses NTLM on Android. SMBJ also carries an optional
 # desktop GSS/Kerberos authenticator, whose JDK classes are unavailable here.
 -dontwarn org.ietf.jgss.**
+
+# --- Media3 可选清单模块 -------------------------------------------------
+# HLS / DASH / SmoothStreaming 的 MediaSource.Factory 是主工程的**可选依赖**，
+# DefaultMediaSourceFactory 通过类名去找它们；R8 只看静态引用就会把这些
+# 「没人直接 new 的类」裁掉，运行时 setMediaItem 再抛
+#   IllegalStateException: UnsupportedOperationException / class not found
+# 表现就是播放器一创建就失败。三个模块在 build.gradle.kts 里都显式引入了，
+# 这里按包名整包保活，保证反射查找在 release 包里成立。
+-keep class androidx.media3.exoplayer.hls.** { *; }
+-keep class androidx.media3.exoplayer.dash.** { *; }
+-keep class androidx.media3.exoplayer.smoothstreaming.** { *; }
+-dontwarn androidx.media3.exoplayer.hls.**
+-dontwarn androidx.media3.exoplayer.dash.**
+-dontwarn androidx.media3.exoplayer.smoothstreaming.**

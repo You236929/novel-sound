@@ -1,0 +1,40 @@
+[
+  {
+    "bookSourceName": "示例社区源 · 发布页域探",
+    "bookSourceGroup": "示例",
+    "bookSourceType": 0,
+    "bookSourceUrl": "https://site1.test/fabu/###",
+    "bookSourceComment": "// Error: 搜索失效\n\n发布页：\nhttps://site1.test\nhttps://site2.test\n<js>\nf=java.importScript('https://cdn1.test/https://raw.test/domain_probe.js');\neval(String(f))\nallow_day=3\nrequest_test_timeout=8*1000\nrequest_test_match=\"\"\ntmp_key=\"1234\"\noptions={\n  \"charset\": \"GBK\",\n  \"method\": \"POST\",\n  \"body\": \"action=1&v=\"+tmp_key\n}\nf_part=\"/wdvfnn769jtlmsw,\"+JSON.stringify(options)\nfby_url=\"https://site3.test/?u=http://site4.test/\"+f_part\nxpath_relus=\"//div[@class='line']//a/@href\"\nfby_url_list=[ fby_url,\"http://site4.test/,\"+JSON.stringify({'webView': true})];\ntest_uri_path=\"/static/images/header-logo.png\";\nlet exclude_domain_key_list = [\"apk\",\"t.me\",\"cdn-cgi\",\"gmail.com\"];\nexclude_url_list=[];\n//-->end\n</js>",
+    "loginUrl": "",
+    "header": "",
+    "searchUrl": "@js:\nsourceComment=source.bookSourceComment;\nstart_txt=\"<js>\";\ns_len=start_txt.length;\nend_txt=\"</js>\";\nindex=sourceComment.indexOf(start_txt);\nlast_index=sourceComment.indexOf(end_txt, index+s_len);\ncomm_js=sourceComment.substring(index+s_len,last_index);\neval(String(comm_js));\n\nbase_domain = get_domain();\nurl= base_domain;\nurl += '/s.php,'+JSON.stringify({\n  \"body\": \"objectType=2&type=articlename&s=\"+java.encodeURI(key, \"gbk\")+(page==0?\"\":\"&page=\"+page),\n  \"charset\": \"GBK\",\n  \"method\": \"POST\"\n});\njava.put('surl', url);",
+    "exploreUrl": "@js:\nlet list = [];\nlist.push({\"title\": \"全部\", \"url\": \"@js:\\nsourceComment=source.bookSourceComment;\\nindex=sourceComment.indexOf('<js>')+4;\\nlast_index=sourceComment.indexOf('</js>', index);\\neval(String(sourceComment.substring(index,last_index)));\\nget_domain()+'/shuku/0-lastupdate-0-{{page}}.html\"});\nJSON.stringify(list);",
+    "ruleSearch": {
+      "bookList": "<js>\nsurl = String(java.get('surl'));\naurl = surl.replace(/\\/s\\.php.*/, '');\nburl = baseUrl.replace(/\\/(s\\.php|shuku).*/, '');\nif (aurl != burl) {\n    if (baseUrl.match(/\\/s\\.php/)) {\n        surl = surl.replace(aurl, burl);\n        src = java.ajax(surl);\n        java.setContent(src);\n    }\n}\nif (!baseUrl.match(/\\/s\\.php/)) surl = baseUrl;\nsrc\n</js>.column-2@js:\nif (/^\\s*$/.test(result)) {\n    aurl = String(java.get('surl'))\n        .replace(/\\/s\\.php.*/, '');\n    java.log('empty result from ' + aurl);\n}\nresult",
+      "name": ".name@text",
+      "author": ".author@text",
+      "kind": "[style~=color]@text",
+      "wordCount": ".words@text##字数.",
+      "lastChapter": ".update@a@text",
+      "bookUrl": ".name@href"
+    },
+    "ruleExplore": {
+      "bookList": ".column-2@js:\nresult",
+      "name": ".name@text",
+      "author": ".author@text",
+      "bookUrl": ".name@href"
+    },
+    "ruleBookInfo": {
+      "name": ".title@text",
+      "author": ".info .author@text"
+    },
+    "ruleToc": {
+      "chapterList": ".listmain dd@js:result",
+      "chapterName": "a@text",
+      "chapterUrl": "a@href"
+    },
+    "ruleContent": {
+      "content": "#content@html"
+    }
+  }
+]

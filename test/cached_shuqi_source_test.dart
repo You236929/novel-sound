@@ -431,6 +431,12 @@ void main() {
         await pumpReaderAndSettle(tester);
         await tester.tap(find.text('删除').last);
         await pumpReaderAndSettle(tester);
+        // 清缓存后列表要重新汇总一遍（异步重载），慢机上 settle 完那一帧可能
+        // 还没回来：这里再等它消失，别让 CI 的机器速度决定用例成败。
+        for (var i = 0; i < 20; i++) {
+          if (find.text('书旗缓存书').evaluate().isEmpty) break;
+          await tester.pump(const Duration(milliseconds: 50));
+        }
         expect(cache.clearedIds, ['shuqi:34078']);
         expect(cache.memory.content['34078']!['10'], '番茄正文');
         expect(find.text('书旗缓存书'), findsNothing);

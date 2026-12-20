@@ -81,6 +81,13 @@ class NativePlaybackException implements Exception {
   final String? videoDecoderName;
   final bool isVideoDecoderError;
 
+  /// 原生异常链的可读文本（`type: message` + 栈顶若干行），仅创建失败等场景有值。
+  ///
+  /// 原先这条信息只写进 AppLog：调用方只能看到 `Player creation failed`，
+  /// 到底是缺 HLS 模块、URL 非法还是编码器建不起来全无线索。带上它之后
+  /// 详情页/播放页可以直接把真因显示出来。
+  final String? detail;
+
   const NativePlaybackException(
     this.message, {
     this.errorCode,
@@ -91,6 +98,7 @@ class NativePlaybackException implements Exception {
     this.volume,
     this.videoDecoderName,
     this.isVideoDecoderError = false,
+    this.detail,
   });
 
   factory NativePlaybackException.fromEvent(Object? value) {
@@ -122,6 +130,10 @@ class NativePlaybackException implements Exception {
             ? value['videoDecoderName'] as String
             : null,
         isVideoDecoderError: value['isVideoDecoderError'] == true,
+        detail: switch (_nativeExceptionDetails(value['exceptionChain'])) {
+          final String text when text.isNotEmpty => text,
+          _ => null,
+        },
       );
     }
     // Creation/probe errors and older hosts still send a plain string.

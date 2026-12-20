@@ -194,6 +194,16 @@ typedef ParagraphCommentResolver =
       String? cursor,
     );
 
+/// Resolves one 段评's replies. Book sources supply their own (Legado 的
+/// `reviewQuoteUrl`）；为 null 时走番茄自己的回复接口。
+typedef ParagraphReplyResolver =
+    Future<CommentReplyPage> Function(
+      String itemId,
+      ParagraphIdeas? paragraph,
+      BookComment comment,
+      String? cursor,
+    );
+
 class ReaderPage extends StatefulWidget {
   final String bookId;
   final String title;
@@ -230,8 +240,18 @@ class ReaderPage extends StatefulWidget {
   /// driving its own data).
   final ChapterIdeasLoader? ideasLoader;
 
+  /// [localOnly] 下也照样加载 [ideasLoader]。
+  ///
+  /// `localOnly` 管的是「别做番茄那套联网动作」。书源（Legado）书同样走
+  /// `localOnly: true`，但段评数据来自书源自己的 `ruleReview`，由调用方注入，
+  /// 跟番茄无关——这类调用方置 true，否则气泡永远不出现。
+  final bool ideasInLocalOnly;
+
   /// Resolves one paragraph's comment bodies. See [ParagraphCommentResolver].
   final ParagraphCommentResolver? commentResolver;
+
+  /// Resolves one 段评's replies. See [ParagraphReplyResolver].
+  final ParagraphReplyResolver? replyResolver;
 
   /// 加入书架时用的条目（issue #103）。详情页传入原 `MediaItem`，书架卡片因此
   /// 保留作者/徽标等字段；其他入口省略，按 [bookId]/[title]/[cover] 兜底成小说。
@@ -255,7 +275,9 @@ class ReaderPage extends StatefulWidget {
     this.readerDevice,
     this.imageProviderFactory,
     this.ideasLoader,
+    this.ideasInLocalOnly = false,
     this.commentResolver,
+    this.replyResolver,
     this.shelfItem,
     this.bookDetail,
     this.bookDetailLoader,

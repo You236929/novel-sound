@@ -305,6 +305,12 @@ class ReaderContentBlock {
   /// Which official mask the bubble uses; see [bubbleCount].
   final ParagraphBubbleVariant? bubbleVariant;
 
+  /// Bubble painted over an illustration that owns a paragraph id.
+  ///
+  /// A picture has no text run to hang a [WidgetSpan] on, so its bubble rides
+  /// at the bottom-right corner of the image slot instead of ending a line.
+  final Widget? illustrationBubble;
+
   /// Whether this paragraph carries a locally saved 划线.
   final bool underlined;
 
@@ -333,6 +339,7 @@ class ReaderContentBlock {
     this.startMs,
     this.bubbleCount,
     this.bubbleVariant,
+    this.illustrationBubble,
     this.underlined = false,
     this.underlineColor,
     this.blkSpans = const [],
@@ -747,7 +754,13 @@ class ReaderChapterLayoutBuilder {
           _legacyText.length,
         );
       }
-      final paraIndex = element is ChapterParagraph ? element.paraIndex : null;
+      // A picture can own its line's paragraph id too, so an illustration gets
+      // its own 段评 bubble instead of leaving those comments unanchored.
+      final paraIndex = switch (element) {
+        ChapterParagraph(:final paraIndex) => paraIndex,
+        ChapterImage(:final paraIndex) => paraIndex,
+        _ => null,
+      };
       final startMs = element is ChapterParagraph ? element.startMs : null;
       final blkSpans = element is ChapterParagraph
           ? element.blkSpans
@@ -786,6 +799,10 @@ class ReaderChapterLayoutBuilder {
               top: _top,
               spec: spec,
               illustrationScope: illustrationScope,
+              paraIndex: paraIndex,
+              bubble: bubble,
+              bubbleCount: bubbleCount,
+              bubbleVariant: bubbleVariant,
             )
           : element is ChapterTableBlock
           ? _measureTable(
@@ -1660,6 +1677,10 @@ class ReaderChapterLayout {
     required ReaderLayoutSpec spec,
     double heightFraction = 1,
     required ChapterIllustrationScope? illustrationScope,
+    int? paraIndex,
+    Widget? bubble,
+    int? bubbleCount,
+    ParagraphBubbleVariant? bubbleVariant,
   }) {
     final ratio = image.aspectRatio;
     final usableRatio = ratio != null && ratio.isFinite && ratio > 0
@@ -1683,6 +1704,10 @@ class ReaderChapterLayout {
       lines: [ReaderTextLine(0, 1, 0, height)],
       illustration: image,
       illustrationScope: illustrationScope,
+      paraIndex: paraIndex,
+      bubbleCount: bubbleCount,
+      bubbleVariant: bubbleVariant,
+      illustrationBubble: bubble,
     );
   }
 
@@ -1991,17 +2016,28 @@ class ReaderBlockContent extends StatelessWidget {
     final image = block.illustration;
     if (image != null) {
       final scope = block.illustrationScope;
+      final Widget art;
       if (scope != null && imageProviderFactory == null) {
-        return ReaderDownloadedIllustration(
+        art = ReaderDownloadedIllustration(
           key: ValueKey('reader-illustration-${block.index}'),
           image: image,
           scope: scope,
         );
+      } else {
+        art = ReaderIllustration(
+          key: ValueKey('reader-illustration-${block.index}'),
+          image: image,
+          providerFactory: imageProviderFactory,
+        );
       }
-      return ReaderIllustration(
-        key: ValueKey('reader-illustration-${block.index}'),
-        image: image,
-        providerFactory: imageProviderFactory,
+      final bubble = block.illustrationBubble;
+      if (bubble == null) return art;
+      return Stack(
+        alignment: Alignment.bottomRight,
+        children: [
+          art,
+          Padding(padding: const EdgeInsets.all(6), child: bubble),
+        ],
       );
     }
     Widget text = ReaderBlockText(

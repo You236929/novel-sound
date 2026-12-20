@@ -8,9 +8,11 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../models/legado_book_source.dart';
 import '../services/legado_book_service.dart';
+import '../services/legado_login_service.dart';
 import '../services/legado_source_io.dart';
 import '../services/legado_source_store.dart';
 import '../services/platform_channel.dart';
+import 'legado_source_login_page.dart';
 
 /// Optional custom validator callback so Stage 2's full rule/JS engine can plug
 /// directly into batch validation while Stage 1 provides real HTTP reachability
@@ -626,6 +628,22 @@ class _LegadoSourceManagerPageState extends State<LegadoSourceManagerPage> {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.end,
                                 children: [
+                                  if (LegadoLoginService.sourceHasLogin(src))
+                                    TextButton.icon(
+                                      onPressed: () async {
+                                        await Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) =>
+                                                LegadoSourceLoginPage(
+                                                  source: src,
+                                                ),
+                                          ),
+                                        );
+                                        if (mounted) setState(() {});
+                                      },
+                                      icon: const Icon(Icons.login, size: 16),
+                                      label: const Text('登录'),
+                                    ),
                                   TextButton.icon(
                                     onPressed: () => _editGroupDialog(src),
                                     icon: const Icon(

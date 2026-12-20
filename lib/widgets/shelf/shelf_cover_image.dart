@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../models/media_item.dart';
+import '../../services/legado_media_ref.dart';
 import '../../services/app_theme.dart';
 import '../../services/poster_cache.dart';
 import '../../services/theme_package.dart';
@@ -83,6 +84,23 @@ Widget applyThemeCoverStyle(
   };
 }
 
+/// Splits a shelf cover value into its real address and the source-declared
+/// headers.
+///
+/// 书源的 `地址,{"headers":{…}}` 要拆开（见 [LegadoMediaRef]），但本地封面
+/// （导入书、主题包、`file://`）不是 HTTP 地址：交给 [LegadoMediaRef] 会被
+/// 判成空地址，书架就一直停在占位图上。所以这里只对 http(s) 走书源解析，
+/// 其余按纯路径原样使用；真正的「空地址 + 选项」仍然算空封面。
+LegadoMediaRef shelfCoverRef(String raw) {
+  final text = raw.trim();
+  if (isRemoteCover(text)) {
+    final ref = LegadoMediaRef.parse(text);
+    return ref.isNotEmpty ? ref : LegadoMediaRef(url: text);
+  }
+  if (text.isEmpty || text.startsWith(',{')) return LegadoMediaRef.empty;
+  return LegadoMediaRef(url: text);
+}
+
 /// The [ImageProvider] used for remote and raster file covers.
 ///
 /// SVG covers cannot be decoded by `Image`; [ShelfCoverImage] renders those
@@ -101,7 +119,9 @@ ImageProvider<Object> shelfCoverImageProvider(
   @visibleForTesting HeifBytesLoader? heifLoader,
   @visibleForTesting HeifPngDecoder? heifDecoder,
 }) {
-  final value = url.trim();
+  // 书源封面是 `地址,{"headers":{…}}` 的写法（Legado 约定）：直接当 URL 用会
+  // 在 `{`、引号和空格上让 `Uri.parse` 抛异常，书架只剩占位图。
+  final value = shelfCoverRef(url).url;
   final resolvedWidth =
       decodeWidth ?? shelfCoverDecodeWidth(width, devicePixelRatio);
   if (isRemoteCover(value)) {
@@ -145,7 +165,7 @@ Future<void> precacheShelfCover(
   double width, {
   double? devicePixelRatio,
 }) async {
-  final value = url.trim();
+  final value = shelfCoverRef(url).url;
   if (!isRemoteCover(value)) return;
   final ratio = devicePixelRatio ?? MediaQuery.devicePixelRatioOf(context);
   try {
@@ -280,7 +300,11 @@ class ShelfCoverImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final baseFallback = fallback ?? _fallback();
-    final value = item.cover.trim();
+    // 书源封面可能写成 `地址,{"method":"GET","headers":{…}}`：地址要剥出来，
+    // 请求头要真的带上（有些站不带 Referer 就 403）。
+    final coverRef = shelfCoverRef(item.cover);
+    final value = coverRef.url;
+    final coverHeaders = coverRef.headers;
     final ratio = MediaQuery.devicePixelRatioOf(context);
     final decode = decodeWidth ?? shelfCoverDecodeWidth(width, ratio);
     final coverSpec = einkModeNotifier.value
@@ -330,6 +354,7 @@ class ShelfCoverImage extends StatelessWidget {
         art = CachedNetworkImage(
           cacheManager: PosterCache.instance,
           imageUrl: value,
+          httpHeaders: coverHeaders.isEmpty ? null : coverHeaders,
           fit: fit,
           memCacheWidth: decode,
           // New grid cells enter the viewport continuously while scrolling.

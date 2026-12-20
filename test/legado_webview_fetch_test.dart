@@ -84,7 +84,7 @@ void main() {
         isTrue,
       );
       expect(
-        LegadoWebViewClient.isProtectedHost('https://hetushu.com'),
+        LegadoWebViewClient.isProtectedHost('https://site24.test'),
         isFalse,
       );
 

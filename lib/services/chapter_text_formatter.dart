@@ -334,6 +334,7 @@ class ChapterContent {
                 'alt': block.alt,
                 'width': ?block.width,
                 'height': ?block.height,
+                'idx': ?block.paraIndex,
               },
               ChapterCodeBlock() => {'type': 'code', 'text': block.text},
               ChapterTableBlock() => {
@@ -392,6 +393,7 @@ class ChapterContent {
             alt: raw['alt'] is String ? raw['alt'] as String : '',
             width: _imageDimension(raw['width']),
             height: _imageDimension(raw['height']),
+            paraIndex: raw['idx'] is int ? raw['idx'] as int : null,
           ),
         );
       } else if (raw['type'] == 'code' && raw['text'] is String) {
@@ -440,6 +442,39 @@ class ChapterContent {
   }
 }
 
+/// Gives every body paragraph a 1-based ordinal as its `paraIndex`.
+///
+/// Legado-style sources publish 段评 as "第几段", while their chapter bodies are
+/// plain text, so the reader sees `paraIndex == null` everywhere and can never
+/// match a bubble. Only applied when nothing carries an explicit upstream id;
+/// markup that already numbers its paragraphs keeps its own numbers.
+ChapterContent withParagraphOrdinals(ChapterContent content) {
+  final paragraphs = content.blocks.whereType<ChapterParagraph>();
+  if (paragraphs.isEmpty || paragraphs.any((p) => p.paraIndex != null)) {
+    return content;
+  }
+  var ordinal = 0;
+  return ChapterContent(
+    blocks: [
+      for (final block in content.blocks)
+        if (block is ChapterParagraph && !block.isImageCaption)
+          ChapterParagraph(
+            block.text,
+            paraIndex: ++ordinal,
+            startMs: block.startMs,
+            blkSpans: block.blkSpans,
+          )
+        else
+          block,
+    ],
+    legacyText: content.legacyText,
+    illustrationsChecked: content.illustrationsChecked,
+    paragraphIdsChecked: content.paragraphIdsChecked,
+    timelineChecked: content.timelineChecked,
+    blockTypesChecked: content.blockTypesChecked,
+  );
+}
+
 /// Parse upstream markup once. Cached text is decoded with fromCacheText so
 /// literal tags and entities inside a novel are never interpreted a second time.
 ChapterContent parseChapterContent(
@@ -459,6 +494,9 @@ ChapterContent parseChapterContent(
   int pendingLength = 0;
   final List<({int eIdx, int? startPos, int start})> blkStack = [];
   final List<({int eIdx, int? startPos, String text})> activeBlkSpans = [];
+  // Block index of a picture that opened the current paragraph line, so [flush]
+  // can drop its id again when text turns up after it on the same line.
+  int? leadingImageBlock;
 
   void writePending(String value) {
     pending.write(value);
@@ -507,6 +545,21 @@ ChapterContent parseChapterContent(
     // A leading break/image can flush no text. Its paragraph id still belongs
     // to the first body paragraph that is eventually emitted.
     if (paragraphs.isNotEmpty) {
+      // Text did follow the picture on the same line, so the line is a text
+      // paragraph: the picture must not claim the id too.
+      final orphan = leadingImageBlock;
+      if (orphan != null && orphan < blocks.length) {
+        final image = blocks[orphan];
+        if (image is ChapterImage) {
+          blocks[orphan] = ChapterImage(
+            url: image.url,
+            alt: image.alt,
+            width: image.width,
+            height: image.height,
+          );
+        }
+      }
+      leadingImageBlock = null;
       activeIndex = null;
       activeStartMs = null;
     }
@@ -572,10 +625,17 @@ ChapterContent parseChapterContent(
         }
         final alt = node.attributes['alt']?.trim() ?? '';
         if (url != null) {
+          // A picture that opens its line owns the line's paragraph id — that
+          // is how sources let readers comment on an illustration. If text then
+          // shows up on the same line, [flush] hands the id back to the text.
+          // The picture takes the line's id for now; if text turns up after it
+          // on the same line, [flush] hands the id back to that text.
+          final ownIndex = leadingImageBlock == null ? activeIndex : null;
           blocks.add(
             ChapterImage(
               url: url,
               alt: alt,
+              paraIndex: ownIndex,
               width: _imageDimension(
                 node.attributes['img-width'] ??
                     node.attributes['width'] ??
@@ -588,13 +648,19 @@ ChapterContent parseChapterContent(
               ),
             ),
           );
+          if (ownIndex != null) leadingImageBlock = blocks.length - 1;
         } else if (alt.isNotEmpty) {
           blocks.add(ChapterParagraph(alt, isImageCaption: true));
         }
         return;
       }
       final paragraph = _paragraphTags.contains(tag);
-      if (paragraph || tag == 'br' || tag == 'hr') flush();
+      if (paragraph || tag == 'br' || tag == 'hr') {
+        flush();
+        // The line ends here, so a picture on it keeps the id it took. Only
+        // text flushed from the very same line may still claim it.
+        leadingImageBlock = null;
+      }
       if (paragraph) {
         // Note: Empty flushes preserve ids only inside their own paragraph; see
         // .agents/notes/implemented/bug-fix/2026-09-17-persistent-data-and-web-cancellation.md.
@@ -623,6 +689,9 @@ ChapterContent parseChapterContent(
       }
       if (isBlk) closeBlk();
       if (paragraph) {
+        // Not `flush()`'s neighbour: the line's picture already settled above,
+        // a nested block's text never shares this line's id.
+        leadingImageBlock = null;
         flush();
         activeIndex = null;
         activeStartMs = null;

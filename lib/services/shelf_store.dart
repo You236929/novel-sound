@@ -587,6 +587,26 @@ class ShelfStore {
     return true;
   }
 
+  /// 覆盖一个**已经存在**的封面地址（用于签名过期后的刷新）。
+  ///
+  /// 与 [backfillMetadata] 的区别：那条只填空值，这条允许替掉一个已经过期、
+  /// 已经加载不出来的地址；用户手动编辑过的字段仍旧不动。
+  Future<bool> replaceCover(MediaItem item, String cover) async {
+    final value = cover.trim();
+    if (value.isEmpty) return false;
+    final box = _openBox;
+    if (box == null) return false;
+    final key = keyOf(item);
+    final old = box.get(key);
+    if (old is! Map) return false;
+    if (_editedFields(old).contains('cover')) return false;
+    if (old['cover']?.toString().trim() == value) return false;
+    final next = Map<String, dynamic>.from(old)..['cover'] = value;
+    await box.put(key, next);
+    _revision.value++;
+    return true;
+  }
+
   /// One in-memory Hive batch: a user toggle after this starts wins naturally.
   /// Null placeholders hide removed entries without an await/delete race.
   Future<bool> applySyncedRecords({

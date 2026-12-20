@@ -14,10 +14,16 @@ extension _ReaderPageIdeas on _ReaderPageState {
   /// Whether this book can load paragraph ideas at all (the same guards as
   /// [_loadIdeas]). Used to keep the toolbar toggle reachable while it is off.
   bool get _paragraphCommentsAvailable {
-    if (widget.localOnly) return false;
+    // 书源（Legado）书走 `localOnly: true`（不碰番茄后端），段评由调用方
+    // 用书源规则提供并显式开 `ideasInLocalOnly`：这类书要显示开关，
+    // 否则书源书永远拿不到段评的开关入口。
+    if (widget.localOnly && !widget.ideasInLocalOnly) return false;
     final loader = widget.ideasLoader;
-    if (loader == null && !_usesCore) return false;
-    if (loader == null && widget.chapterCache != null) return false;
+    if (loader == null) {
+      if (widget.localOnly) return false;
+      if (!_usesCore) return false;
+      if (widget.chapterCache != null) return false;
+    }
     return true;
   }
 
@@ -40,7 +46,11 @@ extension _ReaderPageIdeas on _ReaderPageState {
   /// Loads the chapter's paragraph ideas. Decoration only: a failure leaves the
   /// reader fully usable with the段评 action hidden.
   Future<void> _loadIdeas(Chapter chapter, int generation) async {
-    if (!_paragraphCommentsEnabled || widget.localOnly) return;
+    if (!_paragraphCommentsEnabled) return;
+    // 书源书同样走 `localOnly: true`（不碰番茄的联网动作），但段评数据由
+    // 调用方从书源规则取（Legado 的 `ruleReview`）：这类调用方显式开
+    // `ideasInLocalOnly`，其余 localOnly 入口仍旧一条请求都不发。
+    if (widget.localOnly && !widget.ideasInLocalOnly) return;
     final loader = widget.ideasLoader;
     if (loader == null && !_usesCore) {
       return;
@@ -340,6 +350,18 @@ extension _ReaderPageIdeas on _ReaderPageState {
     required int? paraIndex,
     required String itemVersion,
   }) {
+    final injectedReplies = widget.replyResolver;
+    if (injectedReplies != null) {
+      final paragraph = paraIndex == null
+          ? null
+          : _ideas.forParagraph(paraIndex);
+      return (comment, cursor) => injectedReplies(
+        chapter.itemId,
+        paragraph,
+        comment,
+        cursor,
+      );
+    }
     if (widget.commentResolver != null ||
         widget.ideasLoader != null ||
         widget.chapterCache != null) {

@@ -170,14 +170,27 @@ Future<int> pumpReaderAndSettle(
 ]) => TestAsyncUtils.guard<int>(() async {
   final endTime = tester.binding.clock.fromNowBy(timeout);
   var count = 0;
-  do {
-    if (tester.binding.clock.now().isAfter(endTime)) {
-      throw FlutterError('pumpReaderAndSettle timed out');
-    }
+  Future<void> pumpUntilIdle() async {
+    do {
+      if (tester.binding.clock.now().isAfter(endTime)) {
+        throw FlutterError('pumpReaderAndSettle timed out');
+      }
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump(duration, phase);
+      count++;
+    } while (tester.binding.hasScheduledFrame);
+  }
+
+  await pumpUntilIdle();
+  // 收尾补偿：打开阅读器这类路径要等真实文件 I/O 回来才 push 路由，慢机器
+  // （CI 4 片并发）上这一步会正好落在"这一帧没排队"的空隙里，只看一次
+  // `hasScheduledFrame` 就会提前收尾，`find.byType(ReaderPage)` 于是拿到空。
+  // 这里零时间推进地再让几轮事件循环，真有迟到帧就回到正常推进。
+  for (var extra = 0; extra < 3; extra++) {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-    await tester.pump(duration, phase);
-    count++;
-  } while (tester.binding.hasScheduledFrame);
+    if (!tester.binding.hasScheduledFrame) continue;
+    await pumpUntilIdle();
+  }
   // Finish persistence before this test's fake zone is discarded. A pending
   // style write must not leave the singleton waiting on an abandoned zone in
   // the next test, even when the write does not schedule a frame.

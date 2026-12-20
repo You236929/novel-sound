@@ -107,11 +107,21 @@ class ChapterImage extends ChapterBlock {
   final double? width;
   final double? height;
 
+  /// Upstream paragraph id of the line this picture sits on, when the source
+  /// carried one and the line holds nothing else.
+  ///
+  /// Some sources put a picture on a paragraph line of its own and let readers
+  /// comment on it (`data-passage-index` counts it like any other paragraph).
+  /// Without the id the picture cannot show its 段评 bubble, and dropping the
+  /// id from the numbering would shift every later paragraph's comments.
+  final int? paraIndex;
+
   const ChapterImage({
     required this.url,
     this.alt = '',
     this.width,
     this.height,
+    this.paraIndex,
   });
 
   double? get aspectRatio =>

@@ -291,10 +291,28 @@ void main() {
   testWidgets('the hero omits rank and update when there is no data', (
     tester,
   ) async {
-    await _pumpBook(tester);
+    // 目录为空 + 详情无连载状态：更新行、排行、标签都不该出现。
+    await _pumpBook(tester, chapters: const []);
     expect(find.byKey(const Key('detail_rank_pill')), findsNothing);
     expect(find.byKey(const Key('detail_update_line')), findsNothing);
     expect(find.byKey(const Key('detail_hero_tags')), findsNothing);
+  });
+
+  testWidgets('an unknown status still shows the latest chapter line', (
+    tester,
+  ) async {
+    // 书源常常只有「最新章节」而没有连载状态，这时更新行不能整行消失。
+    await _pumpBook(
+      tester,
+      detailPayload: {
+        'data': {
+          'abstract': _description,
+          'last_chapter_title': '第二百九十七章 一掷千金',
+        },
+      },
+    );
+    expect(find.byKey(const Key('detail_update_line')), findsOneWidget);
+    expect(find.text('更新至 第二百九十七章 一掷千金'), findsOneWidget);
   });
 
   testWidgets('a finished book hides the update line', (tester) async {
@@ -479,6 +497,7 @@ Future<void> _pumpBook(
   Map<String, dynamic>? detailPayload,
   MediaItem? item,
   int chapterCount = 146,
+  List<List<Chapter>>? chapters,
 }) async {
   await tester.binding.setSurfaceSize(const Size(393, 852));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -493,16 +512,20 @@ Future<void> _pumpBook(
             {
               'data': {'abstract': _description},
             },
-        directoryLoader: (id, {String tab = '小说'}) async => [
-          List.generate(
-            chapterCount,
-            (index) => Chapter(
-              itemId: 'chapter-${index + 1}',
-              title: '第${index + 1}章 故事的另一种可能',
-              volumeName: index < (chapterCount ~/ 2) ? '第一卷 · 初见' : '终卷 · 星河',
-            ),
-          ),
-        ],
+        directoryLoader: (id, {String tab = '小说'}) async =>
+            chapters ??
+            <List<Chapter>>[
+              List.generate(
+                chapterCount,
+                (index) => Chapter(
+                  itemId: 'chapter-${index + 1}',
+                  title: '第${index + 1}章 故事的另一种可能',
+                  volumeName: index < (chapterCount ~/ 2)
+                      ? '第一卷 · 初见'
+                      : '终卷 · 星河',
+                ),
+              ),
+            ],
       ),
     ),
   );

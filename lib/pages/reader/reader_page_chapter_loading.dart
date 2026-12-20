@@ -531,11 +531,16 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
       return cached.content;
     }
     final content = ChapterContent.fromCacheText(text);
-    _preparedContents[key] = (text: text, content: content);
+    // 书源书的段评按「第几段」给，正文却是纯文本：补上段序，气泡才挂得上；
+    // 老缓存（纯文本、无 idx）同样靠这一步恢复。
+    final ordered = widget.ideasInLocalOnly
+        ? withParagraphOrdinals(content)
+        : content;
+    _preparedContents[key] = (text: text, content: ordered);
     while (_preparedContents.length > 4) {
       _preparedContents.remove(_preparedContents.keys.first);
     }
-    return content;
+    return ordered;
   }
 
   Future<_LoadedChapter> _chapterText(
@@ -569,7 +574,11 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
       !ImportedBookStore.isLocalBookId(widget.bookId) &&
       (!widget.localOnly ||
           widget.chapterCache != null ||
-          widget.bookId.startsWith('shuqi:'));
+          widget.bookId.startsWith('shuqi:') ||
+          // 书源（Legado）书同样走 `localOnly: true`（不碰番茄后端），
+          // 但正文本就是书源 loader 逐章取的，键是 `legado:<源>:<书>`，
+          // 落盘与离线阅读都不受影响。
+          widget.bookId.startsWith('legado:'));
 
   ChapterIllustrationScope? _illustrationScopeFor(Chapter chapter) {
     final cache = _diskCache;
@@ -1180,7 +1189,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
     // Joined scrolling loads adjacent ideas itself; do not fetch twice.
     if (_joined) return;
     if (!_paragraphCommentsEnabled) return;
-    if (widget.localOnly) return;
+    if (widget.localOnly && !widget.ideasInLocalOnly) return;
     final loader = widget.ideasLoader;
     if (loader == null && !_usesCore) return;
     if (loader == null && widget.chapterCache != null) return;

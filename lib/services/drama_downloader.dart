@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,8 @@ import 'drama_download_store.dart';
 import 'audio_download_transfer.dart';
 import 'download_resume_store.dart';
 import 'episode_source_cache.dart';
+import 'legado_media_registry.dart';
+import 'legado_playlist.dart';
 
 enum DramaDownloadStatus { waiting, downloading, paused, completed, failed }
 
@@ -721,33 +724,47 @@ class DramaDownloader extends ValueNotifier<List<DramaDownloadTask>> {
                 uri.host.isEmpty) {
               throw const DownloadTransferFailure.permanent('该集没有可下载的播放地址');
             }
-            await transferDownload(
-              run: run,
-              journal: _journal,
-              source: DownloadSource(
-                uri: uri,
-                containerId: task.snapshot.seriesId,
-                keyHex: variant!.keyHex,
-                rendition: variant.name,
-                height: variant.height,
-                qualityHeight: variant.qualityHeight,
-              ),
-              record: _record(run),
-              clientFactory: _clientFactory,
-              connectTimeout: connectTimeout,
-              readTimeout: readTimeout,
-              progress: (received, total) {
-                if (identical(_tasks[key], task) &&
-                    task.generation == run.generation) {
-                  task.snapshot = task.snapshot.copyWith(
-                    received: received,
-                    total: total,
-                    clearTotal: total == null,
-                  );
-                  _publish();
-                }
-              },
+            final downloadSource = DownloadSource(
+              uri: uri,
+              containerId: task.snapshot.seriesId,
+              keyHex: variant!.keyHex,
+              rendition: variant.name,
+              height: variant.height,
+              qualityHeight: variant.qualityHeight,
             );
+            void onProgress(int received, int? total) {
+              if (identical(_tasks[key], task) &&
+                  task.generation == run.generation) {
+                task.snapshot = task.snapshot.copyWith(
+                  received: received,
+                  total: total,
+                  clearTotal: total == null,
+                );
+                _publish();
+              }
+            }
+
+            if (_isHlsUrl(variant.url)) {
+              // m3u8：分段下载后按顺序拼成单文件。书源视频几乎全是 HLS，
+              // 直接按单文件请求只会下回来一段播放列表文本，离线打不开。
+              await _transferHls(
+                key: key,
+                run: run,
+                source: downloadSource,
+                progress: onProgress,
+              );
+            } else {
+              await transferDownload(
+                run: run,
+                journal: _journal,
+                source: downloadSource,
+                record: _record(run),
+                clientFactory: _clientFactory,
+                connectTimeout: connectTimeout,
+                readTimeout: readTimeout,
+                progress: onProgress,
+              );
+            }
             _check(key, run);
             await _commit(key, run);
             break;
@@ -841,6 +858,133 @@ class DramaDownloader extends ValueNotifier<List<DramaDownloadTask>> {
       unawaited(_forgetRemovedDownloads(onlyKey: key));
     }
     unawaited(_pump());
+  }
+
+  /// 书源视频基本都走 HLS：地址是 `.m3u8`（直链或本地代理包装后的）。
+  static bool _isHlsUrl(String url) {
+    final path = Uri.tryParse(url)?.path.toLowerCase() ?? url.toLowerCase();
+    return path.endsWith('.m3u8');
+  }
+
+  /// m3u8 下载：拉播放列表 → 逐段下载 → 顺序拼成一个文件。
+  ///
+  /// 分段本身就是 MPEG-TS / fMP4，顺序拼接后就是完整视频；命名沿用
+  /// `DownloadKey.fileName`（`.mp4`），播放器按容器嗅探即可。
+  Future<int> _transferHls({
+    required String key,
+    required _DramaRun run,
+    required DownloadSource source,
+    required void Function(int received, int? total) progress,
+  }) async {
+    final files = run.files!;
+    final client = _clientFactory()
+      ..connectionTimeout = connectTimeout
+      ..autoUncompress = true;
+    run.client = client;
+    RandomAccessFile? sink;
+    try {
+      final playlistText = await _fetchText(client, source.uri, key, run);
+      final playlist = LegadoPlaylist.parse(
+        playlistText,
+        baseUrl: source.uri.toString(),
+      );
+      if (playlist == null) {
+        throw const DownloadTransferFailure.retryable('播放列表解析失败');
+      }
+      sink = await files.part.open(mode: FileMode.write);
+      _check(key, run);
+      var received = 0;
+      for (final segment in playlist.segments) {
+        _check(key, run);
+        final bytes = await _fetchBytes(client, segment.url, key, run);
+        await sink.writeFrom(bytes);
+        received += bytes.length;
+        progress(received, null);
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+      _check(key, run);
+      final entry = DownloadResumeEntry(
+        run.key,
+        DownloadResumeStage.receiving,
+        identity: source.identity(received, source.uri, null),
+        record: _record(run),
+      );
+      await _journal.write(entry);
+      run.entry = entry;
+      return received;
+    } finally {
+      try {
+        await sink?.close();
+      } catch (_) {}
+      run.client = null;
+      try {
+        client.close(force: true);
+      } catch (_) {}
+    }
+  }
+
+  Future<String> _fetchText(
+    HttpClient client,
+    Uri uri,
+    String key,
+    _DramaRun run,
+  ) async {
+    final request = await client
+        .getUrl(uri)
+        .timeout(
+          connectTimeout,
+          onTimeout: () => throw TimeoutException('connect'),
+        );
+    final response = await request.close().timeout(
+      readTimeout,
+      onTimeout: () => throw TimeoutException('headers'),
+    );
+    if (response.statusCode != HttpStatus.ok) {
+      throw DownloadTransferFailure.retryable(
+        '播放列表 HTTP ${response.statusCode}',
+      );
+    }
+    final text = await response
+        .transform(utf8.decoder)
+        .join()
+        .timeout(readTimeout, onTimeout: () => throw TimeoutException('body'));
+    _check(key, run);
+    return text;
+  }
+
+  Future<List<int>> _fetchBytes(
+    HttpClient client,
+    String url,
+    String key,
+    _DramaRun run,
+  ) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) {
+      throw const DownloadTransferFailure.permanent('分段地址无效');
+    }
+    final request = await client
+        .getUrl(uri)
+        .timeout(
+          connectTimeout,
+          onTimeout: () => throw TimeoutException('connect'),
+        );
+    final response = await request.close().timeout(
+      readTimeout,
+      onTimeout: () => throw TimeoutException('headers'),
+    );
+    if (response.statusCode != HttpStatus.ok) {
+      throw DownloadTransferFailure.retryable('分段 HTTP ${response.statusCode}');
+    }
+    final bytes = await response
+        .fold<List<int>>(<int>[], (acc, chunk) => acc..addAll(chunk))
+        .timeout(
+          readTimeout,
+          onTimeout: () => throw TimeoutException('segment'),
+        );
+    _check(key, run);
+    return bytes;
   }
 
   DownloadRecord _record(_DramaRun run, {int? durationMs}) => DownloadRecord(
@@ -1052,6 +1196,9 @@ class DramaDownloader extends ValueNotifier<List<DramaDownloadTask>> {
   /// 的生命周期独立于任何页面。这是 CDN 直链请求，不走 `_get` 漏斗
   /// （该漏斗只收后端 API；视频字节本就由原生层直连 CDN）。
   static Future<EpisodeSource> _defaultResolve(Chapter episode) async {
+    // 书源视频：每集地址来自书源正文规则，播放页与下载队列共用一份解析。
+    final legado = await LegadoMediaRegistry.instance.videoSource(episode);
+    if (legado != null) return legado;
     final response = await ApiClient.instance.content(
       episode.itemId,
       tab: '短剧',

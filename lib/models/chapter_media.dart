@@ -42,6 +42,8 @@ class ComicImage {
     this.width,
     this.height,
     this.headers = const {},
+    this.decodeJs = '',
+    this.sourceUrl = '',
   }) : localPath = null;
 
   ComicImage.local(String path)
@@ -49,13 +51,21 @@ class ComicImage {
       url = Uri.file(path).toString(),
       width = null,
       height = null,
-      headers = const {};
+      headers = const {},
+      decodeJs = '',
+      sourceUrl = '';
 
   final String url;
   final String? localPath;
   final int? width;
   final int? height;
   final Map<String, String> headers;
+
+  /// 书源的图片解密 JS（`ruleContent.imageDecode`）；空表示直接按 URL 加载。
+  final String decodeJs;
+
+  /// 解密规则所属书源，用来找回 header/cookie 与 `source` 变量。
+  final String sourceUrl;
 }
 
 const defaultAudioVoices = [AudioVoice(id: '0', label: '默认音色')];

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
@@ -256,12 +257,19 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
   void _mergePage(BookCommentPage next) {
     final page = _page!;
     final seen = page.comments.map((c) => c.id).toSet();
+    final merged = <BookComment>[
+      ...page.comments,
+      ...next.comments.where((c) => !seen.contains(c.id)),
+    ];
+    // 标题上的总数是整段的条数，翻页回包可能只带本页条数（书源没有总数时
+    // 适配层只能填这一页的长度），所以只允许它变大，绝不跟着变小。
+    final total = math.max(
+      math.max(page.totalCount, next.totalCount),
+      merged.length,
+    );
     _page = BookCommentPage(
-      comments: List.unmodifiable([
-        ...page.comments,
-        ...next.comments.where((c) => !seen.contains(c.id)),
-      ]),
-      totalCount: next.totalCount,
+      comments: List.unmodifiable(merged),
+      totalCount: total,
       hasMore: next.hasMore,
       nextOffset: next.nextOffset,
     );

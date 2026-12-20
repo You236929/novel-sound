@@ -6,6 +6,7 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 import '../../models/chapter_media.dart';
 import '../../services/app_theme.dart';
 import '../home/home_design.dart';
+import '../legado/legado_image_provider.dart';
 import '../reader/eink_image_provider.dart';
 
 /// Default provider for one comic page: memory-only.
@@ -22,10 +23,16 @@ import '../reader/eink_image_provider.dart';
 ImageProvider<Object> defaultComicImageProvider(ComicImage image) =>
     ResizeImage(
       image.localPath == null
-          ? NetworkImage(
-              image.url,
-              headers: image.headers.isEmpty ? null : image.headers,
-            )
+          ? (image.decodeJs.trim().isEmpty
+                ? NetworkImage(
+                    image.url,
+                    headers: image.headers.isEmpty ? null : image.headers,
+                  )
+                : LegadoImageProvider(
+                    url: image.url,
+                    headers: image.headers,
+                    sourceUrl: image.sourceUrl,
+                  ))
           : FileImage(File(image.localPath!)),
       width: 2048,
       height: 8192,

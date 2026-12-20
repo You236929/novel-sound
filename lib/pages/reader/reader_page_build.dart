@@ -1582,7 +1582,9 @@ extension _ReaderPageBuild on _ReaderPageState {
       valueListenable: ShelfStore.instance.listenable,
       builder: (context, _, _) => ReaderClassicToolbar(
         preset: preset,
-        showCache: !widget.localOnly && !_readerBookIsImported,
+        // 缓存走的是 `chapterLoader` + 本地 `ChapterCache`，跟番茄后端无关，
+        // 书源（Legado）书同样能逐章存盘，别再被 `localOnly` 挡掉。
+        showCache: !_readerBookIsImported,
         showComments:
             !_readerBookIsImported &&
             !_loading &&
@@ -1637,7 +1639,8 @@ extension _ReaderPageBuild on _ReaderPageState {
                 ? CrossAxisAlignment.stretch
                 : CrossAxisAlignment.center,
             children: [
-              if (!widget.localOnly && !_readerBookIsImported)
+              // 缓存只用 loader + 本地磁盘缓存，书源书也给入口。
+              if (!_readerBookIsImported)
                 GlassMenuItem(
                   key: ValueKey('${keyPrefix}reader-cache'),
                   icon: CupertinoIcons.tray_arrow_down,

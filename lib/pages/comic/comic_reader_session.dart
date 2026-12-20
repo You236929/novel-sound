@@ -139,12 +139,23 @@ extension _ComicReaderSession on _ComicReaderPageState {
     if (widget.offlineOnly) {
       throw const ApiException('离线缓存不可用或本章尚未下载');
     }
+    final loader = widget.chapterLoader;
+    if (loader != null) {
+      final images = await loader(chapter);
+      if (images.isEmpty) throw const ApiException('本章暂无可阅读图片');
+      return images;
+    }
+    // 从书架/缓存页进来的书源漫画没有 chapterLoader，图片只能按书源现取；
+    // 走 `api.comicImages` 会让后端回「full chapter content missing」。
+    if (LegadoComicImages.handles(item)) {
+      final images = await LegadoComicImages.load(item, chapter);
+      if (images.isEmpty) throw const ApiException('本章暂无可阅读图片');
+      return images;
+    }
     final api = ApiClient.instance;
     final images = await api.withCancellation(
       request,
-      () =>
-          widget.chapterLoader?.call(chapter) ??
-          api.comicImages(chapter.itemId, bookId: widget.bookId),
+      () => api.comicImages(chapter.itemId, bookId: widget.bookId),
     );
     if (images.isEmpty) throw const ApiException('本章暂无可阅读图片');
     return images;
